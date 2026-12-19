@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import * as path from "node:path";
+import { test } from "node:test";
+import { DcError, type DelegateInfo } from "../src/dc.ts";
+import {
+  assetUrls,
+  DelegateDirs,
+  delegateDirList,
+  download,
+  expectedSha256,
+  manualInstall,
+  PromptState,
+  storageDir,
+  verify,
+} from "../src/delegates.ts";
+
+const BASE = "https://github.com/mhvelplund/directors-comment/releases/download/v0.3.0";
+const info = (over: Partial<DelegateInfo> = {}): DelegateInfo => ({
+  name: "dc-rust",
+  language: "rust",
+  version: "0.3.0",
+  asset: "dc-rust-x86_64-unknown-linux-musl",
+  url: `${BASE}/dc-rust-x86_64-unknown-linux-musl`,
+  ...over,
+});
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const BYTES = new TextEncoder().encode("#!/bin/sh\necho delegate\n");
+
+/** Answers each URL from a table; unknown URLs are 404. Records every URL asked for. */
+function fakeFetch(table: Record<string, Uint8Array | string>) {
+  const asked: string[] = [];
+  const fetcher = (async (input: string | URL | Request) => {
+    const url = String(input);
+    asked.push(url);
+    const body = table[url];
+    if (body === undefined) return new Response("not found", { status: 404, statusText: "Not Found" });
+    return new Response(body as BodyInit, { status: 200 });
+  }) as typeof fetch;
+  return { fetcher, asked };
+}
+
+/** An in-memory file system with the four calls download may use. */
+function fakeFs(seed: Record<string, Uint8Array> = {}) {
+  const files = new Map<string, Uint8Array>(Object.entries(seed));
+  const modes = new Map<string, number>();
+  const dirs: string[] = [];
+  const fs = {
+    mkdir: async (p: unknown) => (dirs.push(String(p)), undefined),
+    writeFile: async (p: unknown, data: unknown) => void files.set(String(p), data as Uint8Array),
+    rm: async (p: unknown) => void files.delete(String(p)),
+    chmod: async (p: unknown, mode: unknown) => void modes.set(String(p), Number(mode)),
+  } as unknown as Parameters<typeof download>[3];
+  return { fs, files, modes, dirs };
+}
+
+test("assetUrls_derives_sums_beside_the_asset", () => {
+  const u = assetUrls(info());
+  assert.equal(u.asset, `${BASE}/dc-rust-x86_64-unknown-linux-musl`);
+  assert.equal(u.sums, `${BASE}/SHA256SUMS`);
+});
+
+test("expectedSha256_finds_the_line_and_handles_a_star", () => {
+  const a = "a".repeat(64);
+  const b = "B".repeat(64);
+  const sums = `${a}  dc-x86_64-pc-windows-msvc.exe\r\n${b} *dc-rust-x86_64-pc-windows-msvc.exe\n${"c".repeat(64)}  dc-rust-x86_64-unknown-linux-musl\n`;
+  assert.equal(expectedSha256(sums, "dc-rust-x86_64-pc-windows-msvc.exe"), "b".repeat(64));
+  assert.equal(expectedSha256(sums, "dc-x86_64-pc-windows-msvc.exe"), a);
+  assert.equal(expectedSha256(sums, "dc-rust-x86_64-unknown-linux-musl"), "c".repeat(64));
+  assert.equal(expectedSha256(sums, "dc-go-x86_64-unknown-linux-musl"), undefined);
+  assert.equal(expectedSha256(`${"a".repeat(63)}  dc-x\n`, "dc-x"), undefined); // not a sha256
+});
+
+test("verify_rejects_a_flipped_byte", () => {
+  const good = sha(BYTES);
+  assert.ok(verify(BYTES, good));
+  assert.ok(verify(BYTES, good.toUpperCase()));
+  const flipped = BYTES.slice();
+  flipped[3] ^= 1;
+  assert.ok(!verify(flipped, good));
+});
+
+test("storageDir is per version under the global storage", () => {
+  assert.equal(storageDir("/g", "0.3.0"), path.join("/g", "delegates", "0.3.0"));
+});
+
+test("delegateDirList puts ours first and keeps the user's directories", () => {
+  assert.equal(delegateDirList(["/ours"], undefined, ":"), "/ours");
+  assert.equal(delegateDirList(["/ours"], "", ":"), "/ours");
+  assert.equal(delegateDirList(["C:\\a", "C:\\b"], "D:\\x;E:\\y", ";"), "C:\\a;C:\\b;D:\\x;E:\\y");
+});
+
+test("DelegateDirs starts with the extension's dc version and learns the version dc reports", () => {
+  const d = new DelegateDirs("/g", "0.3.0");
+  assert.deepEqual(d.dirs(), [path.join("/g", "delegates", "0.3.0")]);
+  assert.ok(!d.learn("0.3.0")); // already known
+  assert.ok(d.learn("0.2.0")); // dc.path points at another release: its directory comes first
+  assert.ok(!d.learn("0.2.0"));
+  assert.ok(!d.learn("0.4.0-dev")); // no release, so no directory worth adding
+  assert.ok(!d.learn("../../x"));
+  assert.deepEqual(d.dirs(), [path.join("/g", "delegates", "0.2.0"), path.join("/g", "delegates", "0.3.0")]);
+});
+
+test("download_writes_and_chmods_on_a_match", async () => {
+  for (const asset of ["dc-rust-x86_64-unknown-linux-musl", "dc-rust-x86_64-pc-windows-msvc.exe"]) {
+    const i = info({ asset, url: `${BASE}/${asset}` });
+    const { fetcher, asked } = fakeFetch({ [i.url]: BYTES, [`${BASE}/SHA256SUMS`]: `${sha(BYTES)}  ${asset}\n` });
+    const f = fakeFs();
+    const dir = path.join("/g", "delegates", "0.3.0");
+    const got = await download(i, dir, fetcher, f.fs);
+    const want = path.join(dir, asset.endsWith(".exe") ? "dc-rust.exe" : "dc-rust");
+    assert.equal(got, want);
+    assert.deepEqual([...f.files.keys()], [want]);
+    assert.deepEqual(f.files.get(want), BYTES);
+    assert.equal(f.modes.get(want), 0o755);
+    assert.ok(f.dirs.includes(dir));
+    assert.deepEqual(asked.sort(), [`${BASE}/SHA256SUMS`, i.url].sort());
+  }
+});
+
+test("download_deletes_and_throws_on_a_mismatch", async () => {
+  const i = info();
+  const { fetcher } = fakeFetch({ [i.url]: BYTES, [`${BASE}/SHA256SUMS`]: `${"0".repeat(64)}  ${i.asset}\n` });
+  const dir = "/g/delegates/0.3.0";
+  const f = fakeFs({ [path.join(dir, "dc-rust")]: new Uint8Array([1, 2]) }); // a partial file from an earlier attempt
+  await assert.rejects(download(i, dir, fetcher, f.fs), (e: unknown) => {
+    assert.ok(e instanceof DcError);
+    assert.equal(e.kind, "failed");
+    assert.equal(e.message, `checksum mismatch for ${i.asset}`);
+    return true;
+  });
+  assert.equal(f.files.size, 0);
+  assert.equal(f.modes.size, 0);
+});
+
+test("download refuses an asset that SHA256SUMS does not list", async () => {
+  const i = info();
+  const { fetcher } = fakeFetch({ [i.url]: BYTES, [`${BASE}/SHA256SUMS`]: `${sha(BYTES)}  dc-go-x86_64-unknown-linux-musl\n` });
+  const f = fakeFs();
+  await assert.rejects(download(i, "/d", fetcher, f.fs), (e: DcError) => e.kind === "failed" && e.message.includes("SHA256SUMS"));
+  assert.equal(f.files.size, 0);
+});
+
+test("download_for_a_dev_version_throws_without_fetching", async () => {
+  for (const version of ["0.3.0-dev", ""]) {
+    const { fetcher, asked } = fakeFetch({});
+    const f = fakeFs();
+    await assert.rejects(download(info({ version }), "/d", fetcher, f.fs), (e: DcError) => e instanceof DcError && e.kind === "failed");
+    assert.deepEqual(asked, []);
+    assert.equal(f.files.size, 0);
+  }
+});
+
+test("download_rejects_a_hostile_asset_or_url", async () => {
+  const hostile: Partial<DelegateInfo>[] = [
+    { asset: "../dc-rust-x86_64-unknown-linux-musl", url: `${BASE}/../dc-rust-x86_64-unknown-linux-musl` },
+    { asset: "dc-rust/../../evil", url: `${BASE}/dc-rust/../../evil` },
+    { asset: "/etc/dc-rust", url: `${BASE}//etc/dc-rust` },
+    { asset: "C:\\Windows\\dc-rust.exe", url: `${BASE}/C:\\Windows\\dc-rust.exe` },
+    { asset: "evil-rust-x86_64-unknown-linux-musl", url: `${BASE}/evil-rust-x86_64-unknown-linux-musl` },
+    { url: "https://evil.example/dc-rust-x86_64-unknown-linux-musl" },
+    { url: "http://github.com/mhvelplund/directors-comment/releases/download/v0.3.0/dc-rust-x86_64-unknown-linux-musl" },
+    { url: "https://github.com.evil.example/dc-rust-x86_64-unknown-linux-musl" },
+    { url: `${BASE}/dc-go-x86_64-unknown-linux-musl` }, // the URL names a different file than the asset
+    { name: "../../dc-rust" },
+    { name: "dc-go" }, // the name does not match the language
+    { language: "rust; rm -rf ~", name: "dc-rust; rm -rf ~" },
+    { version: "0.3.0/../../x" },
+  ];
+  for (const over of hostile) {
+    const { fetcher, asked } = fakeFetch({});
+    const f = fakeFs();
+    await assert.rejects(
+      download(info(over), "/d", fetcher, f.fs),
+      (e: unknown) => e instanceof DcError && e.kind === "failed",
+      JSON.stringify(over),
+    );
+    assert.deepEqual(asked, [], JSON.stringify(over));
+    assert.equal(f.files.size, 0);
+  }
+});
+
+test("download_404_is_a_failure_naming_the_url", async () => {
+  const i = info();
+  const { fetcher } = fakeFetch({ [`${BASE}/SHA256SUMS`]: `${sha(BYTES)}  ${i.asset}\n` });
+  const f = fakeFs();
+  await assert.rejects(download(i, "/d", fetcher, f.fs), (e: unknown) => {
+    assert.ok(e instanceof DcError);
+    assert.equal(e.kind, "failed");
+    assert.ok(e.message.includes(i.url), e.message);
+    assert.ok(e.message.includes("404"), e.message);
+    return true;
+  });
+  assert.equal(f.files.size, 0);
+});
+
+test("download turns a network error into a DcError", async () => {
+  const fetcher = (async () => {
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  await assert.rejects(download(info(), "/d", fetcher, fakeFs().fs), (e: DcError) => e instanceof DcError && e.message.includes("fetch failed"));
+});
+
+test("promptstate_declined_is_not_repeated_in_session", () => {
+  let stored: string[] = [];
+  const p = new PromptState(() => stored, (v) => (stored = v));
+  assert.ok(p.shouldOffer("rust"));
+  p.declined("rust");
+  assert.ok(!p.shouldOffer("rust"));
+  assert.ok(p.shouldOffer("go"));
+  assert.deepEqual(stored, []); // a session decline is not persisted
+  assert.ok(new PromptState(() => stored, (v) => (stored = v)).shouldOffer("rust"));
+});
+
+test("promptstate_never_persists", () => {
+  let stored: string[] = [];
+  const p = new PromptState(() => stored, (v) => (stored = v));
+  p.never("rust");
+  p.never("rust");
+  assert.deepEqual(stored, ["rust"]);
+  assert.deepEqual(p.neverList(), ["rust"]);
+  const later = new PromptState(() => stored, (v) => (stored = v));
+  assert.ok(!later.shouldOffer("rust"));
+  assert.ok(later.shouldOffer("go"));
+});
+
+test("promptstate claims one prompt per language at a time", () => {
+  const p = new PromptState(() => [], () => {});
+  assert.ok(p.claim("rust"));
+  assert.ok(!p.claim("rust")); // lint and show both report the missing delegate; one prompt is enough
+  assert.ok(p.claim("go"));
+  p.release("rust");
+  assert.ok(p.claim("rust"));
+  p.release("rust");
+  p.declined("rust");
+  assert.ok(!p.claim("rust"));
+});
+
+test("manualInstall names the version and language for the platform", () => {
+  assert.equal(
+    manualInstall(info(), "linux"),
+    "curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh -s -- v0.3.0 rust",
+  );
+  assert.equal(
+    manualInstall(info(), "win32"),
+    "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.ps1))) -Version v0.3.0 -Delegate rust",
+  );
+});

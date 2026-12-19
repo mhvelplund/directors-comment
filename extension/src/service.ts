@@ -4,21 +4,38 @@ import * as vscode from "vscode";
 import { bundledName, ensureExecutable, resolveDcPath } from "./binary.ts";
 import { Cache } from "./cache.ts";
 import * as dc from "./dc.ts";
+import { DelegateDirs, delegateDirList } from "./delegates.ts";
+
+export interface ServiceSetup {
+  extensionPath: string;
+  /** The extension's global storage directory, where downloaded delegates live. */
+  globalStorage: string;
+  /** The dc version the extension bundles (`dcVersion` in package.json). */
+  dcVersion: string;
+}
 
 export class Service {
   private shows = new Cache<dc.ShowResult>();
   private generation = 0;
 
   private readonly extensionPath: string;
+  readonly delegateDirs: DelegateDirs;
 
-  constructor(extensionPath: string) {
-    this.extensionPath = extensionPath;
-    ensureExecutable(path.join(extensionPath, "bin", bundledName()));
+  /** Called when dc reports a language delegate that is not installed; extension.ts sets it to offer a download. */
+  onMissingDelegate: (info: dc.DelegateInfo) => void = () => {};
+
+  constructor(setup: ServiceSetup) {
+    this.extensionPath = setup.extensionPath;
+    this.delegateDirs = new DelegateDirs(setup.globalStorage, setup.dcVersion);
+    ensureExecutable(path.join(setup.extensionPath, "bin", bundledName()));
   }
 
-  options(): dc.Options {
+  /** Options for a dc call; with a document, also the language flags for it. */
+  options(doc?: vscode.TextDocument): dc.Options {
     const c = vscode.workspace.getConfiguration("dc");
-    return { path: resolveDcPath(c.get<string>("path"), this.extensionPath), gitRoot: c.get<boolean>("gitRoot", false) };
+    const env = { DC_DELEGATE_DIR: delegateDirList(this.delegateDirs.dirs(), process.env.DC_DELEGATE_DIR, path.delimiter) };
+    const lang = doc ? dc.languageOptions(doc.uri.fsPath, doc.languageId, c.get<string>("headerLanguage", "cpp")) : {};
+    return { path: resolveDcPath(c.get<string>("path"), this.extensionPath), gitRoot: c.get<boolean>("gitRoot", false), env, ...lang };
   }
 
   debounceMs(): number {
@@ -43,12 +60,16 @@ export class Service {
     const generation = this.generation;
     let r: dc.ShowResult;
     try {
-      r = await dc.show(this.options(), this.cwdFor(doc), doc.uri.fsPath, line, doc.getText());
+      r = await dc.show(this.options(doc), this.cwdFor(doc), doc.uri.fsPath, line, doc.getText());
     } catch (e) {
-      // A file type dc cannot scan (json, txt, ...) simply has no comments; it is not worth an error.
-      if (e instanceof dc.DcError && e.kind === "failed" && e.message.includes("unsupported file type")) {
-        return { schemaVersion: dc.SUPPORTED_SCHEMA_VERSION, file: doc.uri.fsPath, line, comments: [], warnings: [] };
+      const empty = { schemaVersion: dc.SUPPORTED_SCHEMA_VERSION, file: doc.uri.fsPath, line, comments: [], warnings: [] };
+      // A missing delegate is offered for download (see delegateUi.ts); hover and panel stay quiet meanwhile.
+      if (e instanceof dc.MissingDelegateError) {
+        this.onMissingDelegate(e.info);
+        return empty;
       }
+      // A file type dc cannot scan (json, txt, ...) simply has no comments; it is not worth an error.
+      if (e instanceof dc.DcError && e.kind === "failed" && e.message.includes("unsupported file type")) return empty;
       throw e;
     }
     // An answer that was in flight when the cache was invalidated may predate the change, so it is not kept.

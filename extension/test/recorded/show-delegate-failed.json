@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "delegate-failed",
+    "message": "main.rs: delegate failed: dc-rust: bad reply \"this is not json\": expected ident at line 1 column 2"
+  },
+  "schemaVersion": 1
+}

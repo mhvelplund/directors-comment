@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { columnToUtf16, DcError, isSidecarName, lintBuffer, show, spawnRunner, type Runner } from "../src/dc.ts";
+import {
+  columnToUtf16,
+  DcError,
+  isSidecarName,
+  languageOptions,
+  lintBuffer,
+  lintDisk,
+  MissingDelegateError,
+  show,
+  spawnRunner,
+  type Runner,
+} from "../src/dc.ts";
 
 const rec = (n: string) => readFileSync(new URL(`./recorded/${n}`, import.meta.url), "utf8");
 const fake = (code: number | null, stdout: string, stderr = ""): Runner => async () => ({ code, stdout, stderr });
@@ -87,4 +98,121 @@ test("real dc: unsaved text is linted and shown", { skip: !existsSync(bin) }, as
   assert.equal(lint.diagnostics[0].code, "unclosed-span");
   const r = await show(o, fixture, "src/main.go", 12, readFileSync(`${fixture}/src/main.go`, "utf8"));
   assert.deepEqual(r.comments.map((c) => c.id), ["0"]);
+});
+
+// Language delegates: a missing one is a structured condition, never "no comments".
+test("show_parses_missing_delegate_json_into_the_error", async () => {
+  await assert.rejects(show(opts(fake(2, rec("show-missing-delegate.json"), "dc: ...")), "/w", "main.rs", 1, ""), (e: unknown) => {
+    assert.ok(e instanceof MissingDelegateError);
+    assert.ok(e instanceof DcError);
+    assert.deepEqual(e.info, {
+      name: "dc-rust",
+      language: "rust",
+      version: "0.3.0",
+      asset: "dc-rust-x86_64-pc-windows-msvc.exe",
+      url: "https://github.com/mhvelplund/directors-comment/releases/download/v0.3.0/dc-rust-x86_64-pc-windows-msvc.exe",
+    });
+    assert.match(e.message, /rust files need the dc-rust delegate/);
+    return true;
+  });
+});
+
+test("show_delegate_failed_is_a_dc_error", async () => {
+  await assert.rejects(show(opts(fake(2, rec("show-delegate-failed.json"), "dc: x")), "/w", "main.rs", 1, ""), (e: unknown) => {
+    assert.ok(e instanceof DcError);
+    assert.ok(!(e instanceof MissingDelegateError));
+    assert.equal(e.kind, "failed");
+    assert.match(e.message, /delegate failed: dc-rust: bad reply/);
+    return true;
+  });
+});
+
+test("lintBuffer_collects_the_delegate_from_a_diagnostic", async () => {
+  const r = await lintBuffer(opts(fake(2, rec("lint-missing-delegate.json"))), "/w", "main.rs", "fn main() {}\n");
+  assert.equal(r.diagnostics.length, 1);
+  assert.equal(r.diagnostics[0].code, "missing-delegate");
+  assert.deepEqual(r.missingDelegates.map((d) => d.name), ["dc-rust"]);
+  assert.equal(r.missingDelegates[0].asset, "dc-rust-x86_64-pc-windows-msvc.exe");
+  // Exit 1 findings carry no delegate.
+  const plain = await lintBuffer(opts(fake(1, rec("lint-unclosed.json"))), "/w", "src/main.go", "x");
+  assert.deepEqual(plain.missingDelegates, []);
+});
+
+test("lint_exit_2_keeps_delegate_failed_as_an_ordinary_diagnostic", async () => {
+  const doc = {
+    schemaVersion: 1,
+    diagnostics: [{ file: "main.rs", line: 1, column: 1, severity: "error", code: "delegate-failed", message: "boom" }],
+    summary: { errors: 1, warnings: 0 },
+  };
+  const r = await lintDisk(opts(fake(2, JSON.stringify(doc))), "/w", "main.rs");
+  assert.equal(r.diagnostics[0].code, "delegate-failed");
+  assert.deepEqual(r.missingDelegates, []);
+});
+
+test("args_include_language_id_or_lang", async () => {
+  const seen: string[][] = [];
+  const run: Runner = async (_c, a) => {
+    seen.push(a);
+    return { code: 0, stdout: a[0] === "show" ? rec("show-main-go-13.json") : rec("lint-unclosed.json"), stderr: "" };
+  };
+  await show({ ...opts(run), languageId: "rust" }, "/w", "f.rs", 1, "");
+  await lintBuffer({ ...opts(run), languageId: "rust" }, "/w", "f.rs", "");
+  await show({ ...opts(run), languageId: "c", lang: "cpp" }, "/w", "f.h", 1, "");
+  await lintBuffer({ ...opts(run), languageId: "c", lang: "cpp" }, "/w", "f.h", "");
+  await lintDisk({ ...opts(run), languageId: "c", lang: "cpp" }, "/w", ".f.h.dc.yaml");
+  const flags = (a: string[]) => a.filter((x, i) => x.startsWith("--l") || a[i - 1]?.startsWith("--l"));
+  assert.deepEqual(flags(seen[0]), ["--language-id", "rust"]);
+  assert.deepEqual(flags(seen[1]), ["--language-id", "rust"]);
+  assert.deepEqual(flags(seen[2]), ["--lang", "cpp"]); // --lang wins
+  assert.deepEqual(flags(seen[3]), ["--lang", "cpp"]);
+  assert.deepEqual(flags(seen[4]), []); // dc refuses the flags with paths
+});
+
+test("exit_2_without_json_is_still_a_failure", async () => {
+  const stderr = "dc: .dc-languages.yaml: bad-languages: expected a mapping\n";
+  for (const call of [
+    () => show(opts(fake(2, "", stderr)), "/w", "f.rs", 1, ""),
+    () => lintBuffer(opts(fake(2, "", stderr)), "/w", "f.rs", ""),
+    () => lintDisk(opts(fake(2, "not json", stderr)), "/w", "f.rs"),
+  ]) {
+    await assert.rejects(call(), (e: DcError) => e.kind === "failed" && e.message.includes("bad-languages"));
+  }
+});
+
+test("exit_2_without_a_delegate_object_is_still_a_failure", async () => {
+  const noInfo = JSON.stringify({ schemaVersion: 1, error: { code: "missing-delegate", message: "m" } });
+  const badInfo = JSON.stringify({ schemaVersion: 1, error: { code: "missing-delegate", message: "m", delegate: { name: 1 } } });
+  for (const out of [noInfo, badInfo]) {
+    await assert.rejects(show(opts(fake(2, out, "dc: no delegate\n")), "/w", "f.rs", 1, ""), (e: unknown) => {
+      assert.ok(e instanceof DcError && !(e instanceof MissingDelegateError));
+      assert.equal(e.kind, "failed");
+      return true;
+    });
+  }
+});
+
+test("env_is_passed_to_the_runner", async () => {
+  let env: Record<string, string> | undefined;
+  let timeout = 0;
+  const run: Runner = async (_c, _a, o) => ((env = o.env), (timeout = o.timeoutMs), { code: 0, stdout: rec("show-main-go-13.json"), stderr: "" });
+  await show({ ...opts(run), env: { DC_DELEGATE_DIR: "/store" } }, "/w", "f.rs", 1, "");
+  assert.deepEqual(env, { DC_DELEGATE_DIR: "/store" });
+  assert.equal(timeout, 15000); // a call may start a delegate, which is slower than dc alone
+});
+
+test("spawnRunner merges env over the process environment", async () => {
+  const r = await spawnRunner(process.execPath, ["-e", "process.stdout.write(process.env.DC_TEST_X + ' ' + typeof process.env.PATH)"], {
+    cwd: ".",
+    timeoutMs: 5000,
+    env: { DC_TEST_X: "set" },
+  });
+  assert.equal(r.stdout, "set string");
+});
+
+test("languageOptions: .h follows the header setting, other files pass a useful editor id", () => {
+  assert.deepEqual(languageOptions("/w/a.h", "c", "cpp"), { lang: "cpp" });
+  assert.deepEqual(languageOptions("/w/A.H", "cpp", "c"), { lang: "c" });
+  assert.deepEqual(languageOptions("/w/run", "shellscript", "cpp"), { languageId: "shellscript" });
+  assert.deepEqual(languageOptions("/w/a.rs", "plaintext", "cpp"), {});
+  assert.deepEqual(languageOptions("/w/a.rs", undefined, "cpp"), {});
 });

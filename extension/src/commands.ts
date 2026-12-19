@@ -78,9 +78,16 @@ async function insertAnchor(svc: Service, out: vscode.OutputChannel): Promise<vo
     const here = path.resolve(doc.uri.fsPath);
     const errorsOf = (r: dc.LintResult) =>
       r.diagnostics.filter((d) => d.severity === "error" && path.resolve(svc.cwdFor(doc), d.file) === here);
+    const current = await dc.lintBuffer(svc.options(doc), svc.cwdFor(doc), doc.uri.fsPath, doc.getText());
+    // Without its delegate dc cannot check the file at all, so the anchor could not be verified.
+    const missing = current.missingDelegates[0];
+    if (missing) {
+      svc.onMissingDelegate(missing);
+      return void vscode.window.showErrorMessage(`Not inserted: dc cannot check this file until ${missing.name} is installed.`);
+    }
     // Errors the file already had do not block the insertion; only ones the new anchor would add.
-    const before = errorsOf(await dc.lintBuffer(svc.options(), svc.cwdFor(doc), doc.uri.fsPath, doc.getText()));
-    const after = errorsOf(await dc.lintBuffer(svc.options(), svc.cwdFor(doc), doc.uri.fsPath, applyInsertions(doc.getText(), plan)));
+    const before = errorsOf(current);
+    const after = errorsOf(await dc.lintBuffer(svc.options(doc), svc.cwdFor(doc), doc.uri.fsPath, applyInsertions(doc.getText(), plan)));
     const bad = after.find((d) => !before.some((b) => b.code === d.code && b.message === d.message));
     if (bad) return void vscode.window.showErrorMessage(`Not inserted: dc lint would report "${bad.message}" (line ${bad.line}).`);
   } catch (e) {

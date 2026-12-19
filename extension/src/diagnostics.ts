@@ -20,14 +20,16 @@ export function registerDiagnostics(svc: Service, out: vscode.OutputChannel): vs
       // Sidecars are linted as saved, because dc reads them from disk. Sources are linted from the buffer.
       const r = sidecar
         ? await dc.lintDisk(svc.options(), cwd, doc.uri.fsPath)
-        : await dc.lintBuffer(svc.options(), cwd, doc.uri.fsPath, doc.getText());
+        : await dc.lintBuffer(svc.options(doc), cwd, doc.uri.fsPath, doc.getText());
       if (latest.get(key) !== version || doc.isClosed) return; // a newer edit superseded this run
+      // A missing delegate is offered for download instead of being shown as a squiggle (see delegateUi.ts).
+      for (const info of r.missingDelegates) svc.onMissingDelegate(info);
       const here = path.resolve(doc.uri.fsPath);
       const items: vscode.Diagnostic[] = [];
       for (const f of r.diagnostics) {
         if (path.resolve(cwd, f.file) !== here) continue;
         // "unsupported" only says dc has no tokenizer for this file type, which is not worth a squiggle.
-        if (f.code === "unsupported") continue;
+        if (f.code === "unsupported" || f.code === "missing-delegate") continue;
         const line = Math.min(Math.max(f.line - 1, 0), Math.max(doc.lineCount - 1, 0));
         const text = doc.lineAt(line).text;
         const col = dc.columnToUtf16(text, f.column);
