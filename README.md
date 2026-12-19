@@ -3,6 +3,18 @@ Keep rich code commentary out of your source: tiny anchors in comments point to 
 
 See [the specification](docs/specification.md) and the [milestones](docs/milestones.md).
 
+## Installing
+
+Each release has `dc` binaries for Linux x86-64 (static), macOS Apple Silicon and Windows x86-64, and a VSIX per platform
+that bundles `dc`. To fetch the right binary, verified against its checksum:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh
+```
+
+On Windows use [`scripts/install.ps1`](scripts/install.ps1). See [`docs/releasing.md`](docs/releasing.md) for releases,
+versioning and the macOS quarantine note.
+
 ## Building
 
 All tools are pinned in [`mise.toml`](mise.toml), using [mise](https://mise.jdx.dev). On a fresh clone:
@@ -30,7 +42,7 @@ registers them itself. To use them without it, with the YAML extension, add to y
 
 [`extension/`](extension) is a TypeScript extension that runs `dc` and shows its output: a side panel that follows the
 cursor, hovers, diagnostics (also for unsaved edits), *Go to Comment* and *Insert Anchor* commands, and the sidecar
-schemas. It needs `dc` on `PATH` or in the `dc.path` setting.
+schemas. It uses the `dc` bundled in the release VSIX, or `dc` from the `dc.path` setting or `PATH`.
 
 ```sh
 mise run ext:test       # unit tests; also runs against cli/target/debug/dc if built (mise run build)

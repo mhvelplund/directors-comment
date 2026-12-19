@@ -7,6 +7,9 @@
 gh = "2.104.0"
 node = "26.15.1"
 pre-commit = "4.7.0"
+uv = "latest"
+# commitizen bumps the version, tags and writes the changelog from Conventional Commits (see docs/releasing.md).
+"pipx:commitizen" = "4.19.3"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 # upx compresses the release binary. It has no macOS build, so it is not installed there.
 "aqua:upx/upx" = { version = "5.3.1", os = ["linux", "windows"] }
@@ -20,14 +23,12 @@ dir = "cli"
 run = "cargo build"
 
 [tasks."build:release"]
-description = "Build the size-optimized dc binary and compress it with UPX (not on macOS)"
-dir = "cli"
-run = [
-  "cargo build --release",
-  # `upx -t` fails on a binary that is not packed yet, so a rebuild that cargo skips is not packed twice.
-  # UPX has no macOS build and breaks code signing there, so macOS keeps the plain binary.
-  '{% if os() == "macos" %}echo "upx: skipped on macOS"{% else %}upx -t target/release/dc{% if os() == "windows" %}.exe{% endif %} || upx --best --lzma -q target/release/dc{% if os() == "windows" %}.exe{% endif %}{% endif %}',
-]
+description = "Build the size-optimized dc binary and compress it with UPX (not on macOS); set CARGO_BUILD_TARGET to pick a target"
+run = "bash scripts/build-release.sh"
+
+[tasks."version:check"]
+description = "Fail unless the version in .cz.toml, Cargo.toml, Cargo.lock and package.json agree"
+run = "bash scripts/check-versions.sh"
 
 [tasks.test]
 description = "Run unit and end-to-end tests"
@@ -71,12 +72,25 @@ run = "npm run build"
 description = "Build extension/directors-comment-<version>.vsix"
 dir = "extension"
 depends = ["ext:build"]
-run = "npm run package"
+# The trailing -- lets `mise run ext:package -- --target linux-x64` reach vsce instead of npm.
+run = "npm run package --"
 
 [tasks.check]
 description = "Everything CI runs"
-depends = ["lint", "test", "ext:lint", "ext:test", "ext:build"]
+depends = ["lint", "test", "version:check", "ext:lint", "ext:test", "ext:build"]
 
 [tasks."hooks:install"]
-description = "Install the git pre-commit hook"
-run = "pre-commit install"
+description = "Install the git pre-commit and commit-msg hooks"
+run = "pre-commit install --hook-type pre-commit --hook-type commit-msg"
+
+[tasks."release:dry-run"]
+description = "Show the version and changelog commitizen would produce, without changing anything"
+run = "cz bump --dry-run --yes"
+
+[tasks."release:bump"]
+description = "Bump the version, update the changelog, commit and tag (CI does this on every merge to main)"
+run = "cz bump --yes"
+
+[tasks.dist]
+description = "Collect the release binary with its sha256 and size in dist/ (run build:release first). TARGET names the asset."
+run = "bash scripts/dist.sh"

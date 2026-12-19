@@ -10,7 +10,7 @@ support, and last everything else.
 |----|---------------------------------------------------------------------------|-------------------------------------------------------------------------------|------------|
 | M1 | [Format and minimal CLI](milestones/m1-format-and-cli.md)                 | Format v1 frozen, `dc show` and `dc lint` working on a first set of languages | none       |
 | M2 | [Basic VS Code extension](milestones/m2-vscode-extension.md) (done)       | Comments visible in the editor: panel, hover, diagnostics, insert anchor      | M1         |
-| M3 | [CI/CD, release and versioning](milestones/m3-cicd-release-versioning.md) | Tagged releases with binaries for all targets and a self-contained VSIX       | M1, M2     |
+| M3 | [CI/CD, release and versioning](milestones/m3-cicd-release-versioning.md) (done) | Tagged releases with binaries for all targets and a self-contained VSIX       | M1, M2     |
 | M4 | [Basic agent skill](milestones/m4-agent-skill.md) (done)                  | A skill that makes agents read, preserve and update comments                  | M1, M3     |
 | M5 | [Everything else](milestones/m5-everything-else.md)                       | Remaining grammars, size budget, more platforms, and the spec's later work    | M1 to M4   |
 

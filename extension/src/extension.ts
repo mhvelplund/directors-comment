@@ -7,7 +7,7 @@ import { Service } from "./service.ts";
 
 export function activate(ctx: vscode.ExtensionContext): void {
   const out = vscode.window.createOutputChannel("Director's Comments");
-  const svc = new Service();
+  const svc = new Service(ctx.extensionPath);
   const panel = new PanelProvider(svc, out);
   const diagnostics = registerDiagnostics(svc, out);
 

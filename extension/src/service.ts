@@ -1,6 +1,7 @@
 // Shared access to dc for the panel, hover, diagnostics and commands: settings, working directory and caching.
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { bundledName, ensureExecutable, resolveDcPath } from "./binary.ts";
 import { Cache } from "./cache.ts";
 import * as dc from "./dc.ts";
 
@@ -8,9 +9,16 @@ export class Service {
   private shows = new Cache<dc.ShowResult>();
   private generation = 0;
 
+  private readonly extensionPath: string;
+
+  constructor(extensionPath: string) {
+    this.extensionPath = extensionPath;
+    ensureExecutable(path.join(extensionPath, "bin", bundledName()));
+  }
+
   options(): dc.Options {
     const c = vscode.workspace.getConfiguration("dc");
-    return { path: c.get<string>("path") || "dc", gitRoot: c.get<boolean>("gitRoot", false) };
+    return { path: resolveDcPath(c.get<string>("path"), this.extensionPath), gitRoot: c.get<boolean>("gitRoot", false) };
   }
 
   debounceMs(): number {

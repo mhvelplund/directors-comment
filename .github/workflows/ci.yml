@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the exact tool versions pinned in mise.toml.
+      - uses: jdx/mise-action@v5
+      - name: Lint, test, build the extension
+        run: mise run check
+      - name: Static musl build (Linux release target)
+        if: runner.os == 'Linux'
+        env:
+          CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add "$CARGO_BUILD_TARGET"
+          mise run build:release
+          cli/target/$CARGO_BUILD_TARGET/release/dc --version
+
+  # The squash-merge commit takes the pull request title, and commitizen derives the release from it.
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: pipx:commitizen
+          cache: false
+      - name: Title is a Conventional Commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: cz check --message "$TITLE"
