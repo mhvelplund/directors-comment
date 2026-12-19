@@ -51,6 +51,8 @@ pub enum ScanError {
 }
 
 pub fn scan(path: &Path, src: &str) -> Result<Scan, ScanError> {
+    // A UTF-8 byte order mark is not code; left in, it would make line 1 look like it holds code before its comment.
+    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     match crate::lang::detect(path) {
         Source::Unsupported => Err(ScanError::Unsupported),
         Source::Fallback(d) => Ok(scan_lexical(src, &d)),
@@ -313,6 +315,14 @@ mod tests {
         assert!(s.fallback);
         assert_eq!(s.comments.len(), 2);
         assert!(s.is_code_line(2) && !s.is_code_line(1));
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_code() {
+        let s = scan(Path::new("a.py"), "\u{feff}# <dc a/>\nx = 1\n").unwrap();
+        assert!(!s.is_code_line(1) && s.is_code_line(2));
+        let d = crate::doc::analyze(&s);
+        assert_eq!(d.items[0].start, 2);
     }
 
     #[test]

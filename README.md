@@ -21,8 +21,8 @@ YAML extension, add to your settings:
 
 ```json
 "yaml.schemas": {
-  "schema/file-sidecar.schema.json": ".*.dc.yaml",
-  "schema/dir-sidecar.schema.json": ".dc.yaml"
+  "schema/file-sidecar.schema.json": "**/.*.dc.yaml",
+  "schema/dir-sidecar.schema.json": "**/.dc.yaml"
 }
 ```
 

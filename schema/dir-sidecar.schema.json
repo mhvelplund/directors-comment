@@ -36,7 +36,7 @@
     "path": {
       "description": "A path relative to this directory, using `/` on every operating system, without `.` or `..` segments.",
       "type": "string",
-      "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)(?!.*\\\\)[^:]+$"
+      "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//).+$"
     },
     "fileComments": {
       "type": "object",

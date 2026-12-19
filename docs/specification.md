@@ -384,7 +384,7 @@ The output of `dc show` is JSON on stdout. Problems that stop it from answering 
 #### `dc lint` output and exit codes
 
 `dc lint [--format text|json] [--git-root] [path...]` checks the given files and directories (default `.`). It skips
-`.git`, `node_modules` and `target`, and skips files it has no tokenizer for. Findings are errors or warnings:
+`.git`, `node_modules`, any `target` directory next to a `Cargo.toml` or `pom.xml`, and files it has no tokenizer for. Findings are errors or warnings:
 
 - **Errors:** every syntax error listed in [Syntax errors](#syntax-errors) (including an id outside `[A-Za-z0-9_-]+`), a
   sidecar that cannot be read or has a non-string key, a sidecar with no source file, a `.dc.yaml` path that is

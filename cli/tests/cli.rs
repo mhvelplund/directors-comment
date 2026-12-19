@@ -201,6 +201,24 @@ fn diagnostic_columns_count_characters_not_bytes() {
 }
 
 #[test]
+fn lint_skips_target_only_next_to_a_cargo_or_maven_project() {
+    let root = std::env::temp_dir().join(format!("dc-it-target-{}", std::process::id()));
+    let broken = "# <dc a>\nx = 1\n";
+    for (dir, project_file) in [("plain/target", None), ("cargo/target", Some("cargo/Cargo.toml")), ("maven/target", Some("maven/pom.xml"))]
+    {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("x.py"), broken).unwrap();
+        if let Some(f) = project_file {
+            std::fs::write(root.join(f), "").unwrap();
+        }
+    }
+    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&root).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("plain/target/x.py:1:1: error[unclosed-span]"), "{out}");
+    assert!(!out.contains("cargo/target") && !out.contains("maven/target"), "{out}");
+}
+
+#[test]
 fn lint_bad_paths_exit_2() {
     assert_eq!(dc("spec", &["lint", "does-not-exist"]).0, 2);
     assert_eq!(dc("spec", &["lint", "--nope"]).0, 2);

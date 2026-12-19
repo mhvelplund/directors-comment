@@ -77,10 +77,15 @@ pub fn load(path: &Path) -> Result<Sidecar, String> {
         match body {
             Value::Null => {}
             Value::Mapping(m) => {
+                let mut spelled: BTreeMap<String, String> = BTreeMap::new();
                 for (k, v) in &m {
                     let file = key(k)?;
                     let found = entries(v).map_err(|e| format!("{file}: {e}"))?;
-                    files.entry(normalize_key(&file)).or_default().extend(found);
+                    let norm = normalize_key(&file);
+                    if let Some(other) = spelled.insert(norm.clone(), file.clone()) {
+                        return Err(format!("`{other}` and `{file}` name the same file `{norm}`: merge them under one key"));
+                    }
+                    files.insert(norm, found);
                 }
             }
             _ => return Err("a .dc.yaml maps file paths to comments".into()),
@@ -193,12 +198,18 @@ mod tests {
 
     #[test]
     fn path_keys_are_normalized() {
-        let s = load_str(".dc.yaml", "\"./a/./b.go\":\n  x: one\n\"a//b.go\":\n  y: two\n\"/abs.go\":\n  z: 3\n\"../up.go\":\n  w: 4\n")
+        let s = load_str(".dc.yaml", "\"./a/./b.go\":\n  x: one\n\"c//d.go\":\n  y: two\n\"/abs.go\":\n  z: 3\n\"../up.go\":\n  w: 4\n")
             .unwrap();
         let Body::PerDir(f) = s.body else { panic!() };
         let keys: Vec<_> = f.keys().cloned().collect();
-        assert_eq!(keys, vec!["../up.go", "/abs.go", "a/b.go"]);
-        assert_eq!(f["a/b.go"].len(), 2);
+        assert_eq!(keys, vec!["../up.go", "/abs.go", "a/b.go", "c/d.go"]);
+        assert_eq!(f["a/b.go"]["x"], "one");
+    }
+
+    #[test]
+    fn two_spellings_of_one_path_are_an_error() {
+        let e = load_str(".dc.yaml", "\"./a.go\":\n  x: one\n\"a.go\":\n  x: two\n").unwrap_err();
+        assert!(e.contains("name the same file `a.go`"), "{e}");
     }
 
     #[test]

@@ -19,7 +19,13 @@ pub struct Finding {
     pub message: String,
 }
 
-const SKIP_DIRS: [&str; 3] = [".git", "node_modules", "target"];
+/// Directories that are never searched. `target` is only build output next to a
+/// Cargo or Maven project file, and is searched otherwise.
+const SKIP_DIRS: [&str; 2] = [".git", "node_modules"];
+
+fn is_build_output(parent: &Path, name: &str) -> bool {
+    name == "target" && (parent.join("Cargo.toml").is_file() || parent.join("pom.xml").is_file())
+}
 
 struct Linter {
     resolver: Resolver,
@@ -70,7 +76,7 @@ fn walk(dir: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
         let t = e.file_type()?;
         let name = e.file_name().to_string_lossy().to_string();
         if t.is_dir() {
-            if !SKIP_DIRS.contains(&name.as_str()) {
+            if !SKIP_DIRS.contains(&name.as_str()) && !is_build_output(dir, &name) {
                 walk(&e.path(), out)?;
             }
         } else if t.is_file() {
@@ -232,19 +238,14 @@ impl Linter {
             Body::PerDir(files) => {
                 for (rel, entries) in files {
                     let line = find_key_line(&sc.text, rel, 1);
-                    if rel.is_empty()
-                        || rel.starts_with('/')
-                        || rel.contains('\\')
-                        || rel.contains(':')
-                        || rel.split('/').any(|s| s == ".." || s.is_empty())
-                    {
+                    if escapes(dir, rel) {
                         self.add(
                             path,
                             line,
                             1,
                             Severity::Error,
                             "bad-path",
-                            format!("`{rel}` must be a relative path with `/` separators and no `..`"),
+                            format!("`{rel}` must be a path below this directory, written with `/` and without `..`"),
                         );
                         continue;
                     }
@@ -287,6 +288,13 @@ impl Linter {
     }
 }
 
+/// Whether a `.dc.yaml` path key is empty, absolute, contains `..`, or otherwise
+/// does not stay below the sidecar's directory. Other characters, such as `:` or
+/// `\`, are legal in file names on some systems and are left to the file check.
+fn escapes(dir: &Path, rel: &str) -> bool {
+    rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|s| s == "..") || !abs(&dir.join(rel)).starts_with(abs(dir))
+}
+
 pub fn render_text(findings: &[Finding]) -> String {
     findings.iter().map(|f| format!("{}:{}:{}: {}[{}]: {}\n", f.file, f.line, f.col, f.severity.as_str(), f.code, f.message)).collect()
 }
@@ -314,4 +322,28 @@ pub fn exit_code(findings: &[Finding]) -> u8 {
 pub fn counts(findings: &[Finding]) -> (usize, usize) {
     let errors = findings.iter().filter(|f| f.severity == Severity::Error).count();
     (errors, findings.len() - errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_keys_that_leave_the_directory_are_rejected() {
+        let dir = Path::new("proj/sub");
+        for bad in ["", "/abs.go", "../up.go", "a/../b.go"] {
+            assert!(escapes(dir, bad), "{bad:?}");
+        }
+        for ok in ["f.go", "a/b.go", "a b.go", "weird[1].go"] {
+            assert!(!escapes(dir, ok), "{ok:?}");
+        }
+    }
+
+    /// `:` and `\` are legal in file names outside Windows.
+    #[cfg(unix)]
+    #[test]
+    fn colons_and_backslashes_are_not_path_errors_on_unix() {
+        assert!(!escapes(Path::new("proj"), "a:b.go"));
+        assert!(!escapes(Path::new("proj"), "a\\b.go"));
+    }
 }
