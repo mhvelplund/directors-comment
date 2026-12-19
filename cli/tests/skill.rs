@@ -34,7 +34,14 @@ fn scenario_names() -> Vec<String> {
 
 /// Problems `dc lint` reports in `dir` (errors and warnings); empty when the directory is clean.
 fn lint_problems(dir: &Path) -> Vec<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint", "--format", "json"]).current_dir(dir).output().unwrap();
+    let bin = Path::new(env!("CARGO_BIN_EXE_dc"));
+    // The delegates are built next to `dc`; PATH only finds them when the build used the default target directory.
+    let out = Command::new(bin)
+        .env("DC_DELEGATE_DIR", bin.parent().unwrap())
+        .args(["lint", "--format", "json"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
     let json: Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("dc lint in {} gave no JSON ({e}): {}", dir.display(), String::from_utf8_lossy(&out.stderr)));
     json["diagnostics"].as_array().unwrap().iter().map(|d| d.to_string()).collect()
