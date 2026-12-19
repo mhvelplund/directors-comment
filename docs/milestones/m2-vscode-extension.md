@@ -24,6 +24,7 @@ possible M5 item).
 - A command to jump from the cursor to the associated comment or comments.
 - A command to insert a new anchor at the cursor, or a span around the selection, with a generated or typed id.
 - Markdown rendering of comment text. Mermaid support is optional.
+- Association of the sidecar JSON Schemas in `schema/` with `.dc.yaml` files, so sidecars get completion and validation.
 
 **Locating `dc`.** A setting for the path, defaulting to `dc` on PATH. Bundling the binary in the extension arrives in
 M3.

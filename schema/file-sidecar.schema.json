@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mhvelplund/directors-comment/main/schema/file-sidecar.schema.json",
+  "title": "Director's Comments per-file sidecar",
+  "description": "A hidden file next to a source file, named `.<source file name>.dc.yaml` (for example `.main.go.dc.yaml`). Maps anchor ids to director's comments written as markdown. Number-like ids must be quoted, because YAML keys must be strings.",
+  "type": "object",
+  "propertyNames": {
+    "$ref": "#/$defs/id"
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/comment"
+  },
+  "$defs": {
+    "id": {
+      "description": "An anchor id: letters, digits, underscore and hyphen.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "comment": {
+      "description": "The director's comment, as markdown. Its first paragraph is the summary.",
+      "type": "string"
+    }
+  },
+  "examples": [
+    {
+      "0": "This is the plugin's entry point.\n\nMore detail in markdown.\n",
+      "1": "Wires everything together"
+    }
+  ]
+}

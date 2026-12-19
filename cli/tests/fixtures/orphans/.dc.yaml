@@ -1,0 +1,6 @@
+future: 1
+---
+missing.py:
+  a: b
+../escape.py:
+  a: b

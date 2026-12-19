@@ -1,6 +1,6 @@
 # Director's Comments — Specification
 
-**Status:** Draft v0.1 (MVP scope)
+**Status:** Format v1 (MVP scope). The format was frozen in [milestone 1](milestones/m1-format-and-cli.md).
 
 ## Pitch
 
@@ -70,10 +70,11 @@ Anchors look like HTML tags but are **not** XML. They exist to be familiar and e
 ### Rules
 
 1. The tag name is `dc`, matched case-insensitively, so `<dc x>`, `<DC x>` and `<Dc x>` are all anchors. Ids remain
-   case-sensitive: `<dc A>` and `<dc a>` are different ids. *(Default; proposed.)*
+   case-sensitive: `<dc A>` and `<dc a>` are different ids.
 2. Tags have no attributes in v1. Anything after the id other than the closing `>` or `/>` is a syntax error.
-3. An id is any non-empty text without a newline. It must be quoted with double quotes if it contains whitespace or
-   quotes (`<dc "auth flow">`). UUIDs suit generated code, and humans may choose their own ids.
+3. An id matches `[A-Za-z0-9_-]+`: letters, digits, underscore and hyphen. It needs no quoting and cannot contain
+   whitespace, quotes or other punctuation, so a tag never needs escaping. UUIDs suit generated code, and humans may
+   choose their own ids (`auth-flow`, `retry_2`).
 4. An anchor must be the **only content of its comment**: one single-line comment, or one block comment, with no other
    text. This makes anchors cheap and safe to find.
 5. Each span id must have exactly one opening and one closing tag, and the opening tag must come first.
@@ -197,9 +198,15 @@ table rows, fence lines and ordinary paragraph lines all count.
 A sidecar maps ids to director's comments. Two layouts are supported, and both are first-class. A project may use either
 or both.
 
+JSON Schema files describe both layouts, for editors and CI that validate YAML:
+[`schema/file-sidecar.schema.json`](../schema/file-sidecar.schema.json) for per-file sidecars and
+[`schema/dir-sidecar.schema.json`](../schema/dir-sidecar.schema.json) for `.dc.yaml`. They describe the canonical form,
+so they are a little stricter than `dc`, which also accepts `./` in `.dc.yaml` paths. `dc lint` remains the authority.
+
 ### Per-file sidecar
 
-A hidden file next to the source file, named after it with a `.yaml` suffix. `main.go` has `.main.go.yaml`. Keys are
+A hidden file next to the source file, named after it with a `.dc.yaml` suffix. `main.go` has `.main.go.dc.yaml`. The
+`dc` infix keeps tools from confusing a sidecar with unrelated YAML, such as `.golangci.yaml`. Keys are
 ids, values are comments. No file name is needed inside it.
 
 ```yaml
@@ -232,8 +239,10 @@ Rules:
 
 - Paths are relative to the directory that contains the `.dc.yaml` file, use `/` on every operating system, and must not
   contain `..`. A sidecar can describe only files at or below its own directory.
-- Ids are strings. Tools must compare ids as text, so an unquoted `0` and a quoted `"0"` are the same id. Quoting is
-  still recommended, because YAML may reinterpret unquoted scalars such as `010`, `1.0` or `yes`.
+- Ids are strings, and YAML keys must be strings. A number-like id must be quoted, because YAML reads an unquoted `0`,
+  `1.0`, `0x1F` or `1e3` as a number and `true` or `false` as a boolean. A sidecar with such a key is an error. Write
+  `"0":`, not `0:`. YAML parsers disagree about forms such as `010`, so quote every id made only of digits. Tools
+  compare ids as text.
 
 #### Metadata document and root marker
 
@@ -259,7 +268,7 @@ ignored, and the linter reports them as warnings.
 
 To find the comment for an anchor id in `src/main.go`, a tool searches these locations in order:
 
-1. `src/.main.go.yaml`
+1. `src/.main.go.dc.yaml`
 2. `src/.dc.yaml` (under the key `main.go`)
 3. each `.dc.yaml` in the parent directories, nearest first (under the path of the file relative to that directory),
    until a root is reached.
@@ -338,7 +347,7 @@ it targets, and a span's range runs from its opening tag to its closing tag:
       "endLine": 13,
       "summary": "Wires Azure DevOps support together and hands control to the provider protocol",
       "comment": "Wires Azure DevOps support together and hands control to the provider protocol",
-      "source": "src/.main.go.yaml"
+      "source": "src/.main.go.dc.yaml"
     },
     {
       "id": "0",
@@ -347,20 +356,62 @@ it targets, and a span's range runs from its opening tag to its closing tag:
       "endLine": 15,
       "summary": "This is the Azure DevOps provider plugin's entry point.",
       "comment": "This is the Azure DevOps provider plugin's entry point.\n\n* `ado.ExecRunner` ...",
-      "source": "src/.main.go.yaml"
+      "source": "src/.main.go.dc.yaml"
     }
   ]
 }
 ```
 
-The exact JSON schema is to be finalized with the CLI (see [Open questions](#open-questions)).
+#### `dc show` output (format v1)
+
+The JSON object has these fields:
+
+| Field           | Type             | Meaning                                                                                      |
+|-----------------|------------------|----------------------------------------------------------------------------------------------|
+| `schemaVersion` | number           | The format version, `1`. Readers should refuse a higher major version.                       |
+| `file`          | string           | The file as given, relative to the working directory when inside it, with `/` separators.    |
+| `line`          | number           | The requested line, 1-based.                                                                 |
+| `comments`      | array            | Every anchor covering the line, innermost first (shortest range, then earliest start).      |
+| `warnings`      | array of strings | Things the reader should know: the fallback table was used, the file did not parse cleanly, anchors have syntax errors, or a sidecar could not be read. Empty when there are none. |
+
+Each entry of `comments` has `id`, `kind` (`span` or `point`), `startLine`, `endLine`, `summary`, `comment` and `source`.
+The last three are `null` when no sidecar defines the id, so an agent can tell an uncommented anchor from no anchor.
+`comment` is the text exactly as stored. `summary` is the first paragraph with its lines joined by single spaces.
+`source` is the sidecar that supplied the text, relative to the working directory when inside it.
+
+The output of `dc show` is JSON on stdout. Problems that stop it from answering go to stderr.
+
+#### `dc lint` output and exit codes
+
+`dc lint [--format text|json] [--git-root] [path...]` checks the given files and directories (default `.`). It skips
+`.git`, `node_modules`, any `target` directory next to a `Cargo.toml` or `pom.xml`, and files it has no tokenizer for. Findings are errors or warnings:
+
+- **Errors:** every syntax error listed in [Syntax errors](#syntax-errors) (including an id outside `[A-Za-z0-9_-]+`), a
+  sidecar that cannot be read or has a non-string key, a sidecar with no source file, a `.dc.yaml` path that is
+  absolute or contains `..`, and a sidecar entry whose id is invalid or has no anchor.
+- **Warnings:** an anchor with no comment in any sidecar, a comment that shadows a farther one, unknown metadata
+  attributes, and notices that the fallback table was used or that a file did not parse cleanly.
+
+Lines and columns are 1-based, and a column counts characters (Unicode scalar values), not bytes or UTF-16 units, as in
+`rustc` messages. A tab counts as one character. An editor integration converts to its own unit.
+
+The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. The
+JSON format prints `{"schemaVersion": 1, "diagnostics": [...], "summary": {"errors": n, "warnings": n}}`, where each
+diagnostic has `file`, `line`, `column`, `severity`, `code` and `message`.
+
+| Exit code | Meaning                                                                       |
+|-----------|-------------------------------------------------------------------------------|
+| 0         | Success. For `dc lint`: no errors (warnings do not count).                    |
+| 1         | `dc lint` found errors.                                                       |
+| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) it has no supported tokenizer. `dc lint` still reports its other findings before exiting. |
 
 #### Reference implementation: build and size
 
 The reference `dc` is a Rust program with these requirements:
 
-- **Platforms:** it must build for Windows, Linux and macOS. Target architectures are x86-64 and ARM64 on each.
-  *(Default; proposed.)*
+- **Platforms:** the first release targets Linux x86-64, macOS ARM64 (Apple Silicon) and Windows x86-64. macOS on Intel,
+  Linux on ARM and Windows on ARM are later work. The code itself is portable, so those targets need build and test
+  setup, not changes to the rules.
 - **Small binary:** agents may fetch or install it often, so size matters. The build follows the conventions from the
   [tiny-rust](https://github.com/codyaverett/tiny-rust) project that apply to a program that needs the standard library.
 
@@ -437,6 +488,13 @@ These are intended, but not part of the MVP.
 - **An MCP server**, as a thin wrapper over the CLI.
 - **An improved sidecar format**, replacing or complementing YAML.
 - **Other editors.**
+- **Language delegates.** Instead of bundling a tree-sitter grammar for each language in `dc`, `dc` would detect the
+  language from the file extension, or from a command-line override, and hand the language-specific work to a separate
+  executable on `PATH`, named `dc-<language>` (`dc-cpp`, `dc-markdown`, `dc-rust`), in the way `git` finds its
+  subcommands. If the delegate for a file's language is not installed, `dc` would print installation instructions for
+  it. This would keep the core binary small and let each language be added and released independently. It would also
+  need a defined protocol between `dc` and a delegate, and a decision on how delegates relate to the fallback table.
+- **Package manager distribution.** `dc` and its delegates installable with Homebrew, winget and Chocolatey.
 
 ## Success criteria
 
@@ -449,9 +507,6 @@ These are intended, but not part of the MVP.
 
 ## Open questions
 
-- Final JSON schema for `dc show`, and the exit codes of `dc lint`.
 - The binary size budget per platform, and which tree-sitter grammars fit inside it.
 - How a project extends or overrides the language mapping and the fallback delimiter table, for example through a
   configuration file, and where that file lives.
-- Whether sidecar names such as `.main.go.yaml` need a prefix (for example `.main.go.dc.yaml`) so tools cannot confuse
-  them with unrelated YAML files.

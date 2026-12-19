@@ -28,8 +28,8 @@ Out of scope for the first release: macOS on Intel, Linux on ARM, and Windows on
 [M5](milestones/m5-everything-else.md#more-platforms).
 
 This narrows the spec, which asks for x86-64 and ARM64 on each of Windows, Linux and macOS
-([Reference implementation: build and size](specification.md#reference-implementation-build-and-size)). The spec text is
-unchanged for now, and M1 updates it when the format is frozen.
+([Reference implementation: build and size](specification.md#reference-implementation-build-and-size)). The spec was updated to match when
+M1 froze the format.
 
 ## Tooling policy
 
