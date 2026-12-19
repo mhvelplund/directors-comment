@@ -37,8 +37,8 @@ comments that apply to the lines they are touching, in a structured form, withou
 - **IDEs other than VS Code.**
 - **An MCP server.** Kept in mind for later (see [Later work](#later-work)).
 - **A custom sidecar format.** YAML is used for now.
-- **Files with no comment syntax**, such as JSON, and files in languages with neither a grammar nor a fallback entry
-  (see [Recognizing comments](#recognizing-comments)).
+- **Files with no comment syntax**, such as JSON, and files in languages that no language delegate handles (see
+  [Recognizing comments](#recognizing-comments)).
 
 ### Anti-goals
 
@@ -135,17 +135,26 @@ anchor with no line of code below it.
 
 ### Recognizing comments
 
-A `<dc ...>` tag counts as an anchor only if it sits inside a comment, as reported by the tool's language-aware
-tokenizer. Text that merely looks like an anchor, such as a string literal containing `// <dc 1/>`, is ignored. Tools
-choose a tokenizer in this order:
+A `<dc ...>` tag counts as an anchor only if it sits inside a comment, as reported by a language-aware tokenizer. Text
+that merely looks like an anchor, such as a string literal containing `// <dc 1/>`, is ignored.
 
-1. **Tree-sitter grammar.** The language is chosen from the file name and extension, and the grammar's comment nodes
-   (line and block) are the candidates. This is the primary method.
-2. **Fallback delimiter table.** If no grammar is available for the file, the tool uses a table that maps file
-   extensions to comment delimiters (for example `.py` to `#`, `.go` to `//` and `/* */`, `.html` to `<!-- -->`). The
-   table is data, not code, so adding a language does not need a new release. A fallback is purely lexical and cannot
-   tell a comment from a string that looks like one, so tools must report when they used it.
-3. **Unsupported.** If neither is available, the file is reported as unsupported. Tools must not guess.
+The reference `dc` knows no language itself. It reads a file's comments through a **language delegate**: a separate
+executable, `dc-<language>` (`dc-rust`, `dc-cpp`, `dc-markdown`), that parses the file with a tree-sitter grammar and
+returns its comment nodes (line and block) and its lines of code. `dc` keeps every anchor, sidecar and resolution rule.
+The language of a file is chosen in this order:
+
+1. **An explicit language**, from `dc`'s `--lang` option, or an editor's language id that the registry knows (see
+   [Choosing the language and the delegates](#choosing-the-language-and-the-delegates)).
+2. **The file ending.** A language registry, embedded in `dc` and optionally extended by the project, maps endings to
+   languages. Endings are matched case-insensitively, and the longest matching ending wins. An ending that several
+   languages claim is settled by the registry's `prefer` entry for it.
+3. **The shebang.** A file name with no `.` at all is opened, and its first line is matched against the registry's
+   shebang interpreters (`#!/bin/sh`, `#!/usr/bin/env bash`).
+4. **Unsupported.** Otherwise, including an ending claimed by several languages with no usable `prefer` entry, the file
+   is reported as unsupported. Tools must not guess.
+
+A file whose language is known but whose delegate is not installed, or whose delegate crashes, hangs or answers with an
+error, could not be checked. Tools must report that, and must never treat such a file as having no comments.
 
 Further rules:
 
@@ -154,44 +163,47 @@ Further rules:
 - Whether an anchor is trailing or standalone (rule 7) is decided from the comment's position on its line, not from a
   text search.
 - A **line of code** is a line that contains at least one token that is not a comment and not whitespace, as reported by
-  the grammar. In the fallback, it is a line that still has non-whitespace text after the comments given by the
-  delimiter table are removed. A line holding both code and a comment is a line of code. A standalone point anchor
-  therefore attaches to the first such line below it, however many blank or comment-only lines come between.
+  the delegate's grammar. A line holding both code and a comment is a line of code. A standalone point anchor therefore
+  attaches to the first such line below it, however many blank or comment-only lines come between.
 - A grammar may report syntax errors in a file the tool does not fully understand. Comment nodes found in a file with
   errors are still used, and the tool should say that the file did not parse cleanly.
 - Only comments in the file's own language count. Code embedded in another language, such as a fenced code block in a
   Markdown file or a script block in HTML, is not scanned in v1. This also lets documentation, including this
   specification, show example anchors without creating real ones.
-- The language-to-grammar mapping and the fallback table ship with the tool. Letting a project extend them is covered in
-  the [open questions](#open-questions).
+- The language registry ships inside `dc`, so it always matches the release. A project extends or overrides it with a
+  `.dc-languages.yaml` file (see [Choosing the language and the delegates](#choosing-the-language-and-the-delegates)).
 
-#### Bundled grammars (MVP)
+#### Supported languages
 
-The MVP bundles tree-sitter grammars for these languages. The extensions are the defaults, and the list is a proposal
-that can be extended.
+A delegate is released with `dc` for each of these languages, and the embedded registry maps these endings to them. The
+language name is the delegate's suffix (`cpp` is read by `dc-cpp`).
 
-| Language   | Extensions                                       | Notes                                                           |
-|------------|--------------------------------------------------|-----------------------------------------------------------------|
-| Go         | `.go`                                            |                                                                 |
-| Rust       | `.rs`                                            |                                                                 |
-| JavaScript | `.js`, `.mjs`, `.cjs`, `.jsx`                    |                                                                 |
-| TypeScript | `.ts`, `.mts`, `.cts`, `.tsx`                    | `.tsx` uses the TSX variant of the grammar.                     |
-| Python     | `.py`                                            |                                                                 |
-| C          | `.c`                                             |                                                                 |
-| C++        | `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`, `.h` | `.h` is parsed as C++, see below.                            |
-| Shell      | `.sh`, `.bash`                                   | A file with no extension and a `sh` or `bash` shebang also counts. |
-| Markdown   | `.md`, `.markdown`                               | Comments are HTML comments, see below.                          |
+| Language   | Name         | Extensions                                         | Notes                                                              |
+|------------|--------------|----------------------------------------------------|--------------------------------------------------------------------|
+| Go         | `go`         | `.go`                                              |                                                                    |
+| Rust       | `rust`       | `.rs`                                              |                                                                    |
+| JavaScript | `javascript` | `.js`, `.mjs`, `.cjs`, `.jsx`                      |                                                                    |
+| TypeScript | `typescript` | `.ts`, `.mts`, `.cts`, `.tsx`                      | `.tsx` uses the TSX variant of the grammar.                        |
+| Python     | `python`     | `.py`                                              | Comments are `#` only. Docstrings are strings, not comments.       |
+| C          | `c`          | `.c`, `.h`                                         | `.h` goes to C++ unless a preference says otherwise, see below.    |
+| C++        | `cpp`        | `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`, `.h` | `.h` is read as C++ by default, see below.                         |
+| Shell      | `shell`      | `.sh`, `.bash`                                     | A file with no extension and a `sh` or `bash` shebang also counts. |
+| Markdown   | `markdown`   | `.md`, `.markdown`                                 | Comments are HTML comments, see below.                             |
+
+Any other file is unsupported until a project's `.dc-languages.yaml` maps its ending to a language: one of these, or a
+new one with its own `dc-<name>` delegate.
 
 **C and C++.** C++ is very nearly, but not strictly, a superset of C: for example, C++ reserves words such as `class` and
 `new` that C code may use as identifiers. For this tool the difference does not matter much, because both languages have
-the same comment syntax and the grammar only has to find comments and code lines. A `.h` header could be either, so it
-is parsed with the C++ grammar. If it contains C-only constructs the grammar cannot parse, the rules above for files with
-syntax errors apply.
+the same comment syntax and the grammar only has to find comments and code lines. A `.h` header could be either, so both
+claim it, and the registry's `prefer: {.h: cpp}` gives it to `dc-cpp`. If it contains C-only constructs the C++ grammar
+cannot parse, the rules above for files with syntax errors apply. A project can choose C with `prefer: {.h: c}`, and
+`dc --lang c` reads one file as C.
 
 **Markdown.** The Markdown grammar does not produce comment nodes. Comments are HTML comments (`<!-- ... -->`), which
-appear as HTML nodes. The tool reads them from those nodes, and the anchor rules apply to them as usual. For Markdown,
-a standalone point anchor attaches to the next non-blank line of text that is not comment-only, so headings, list items,
-table rows, fence lines and ordinary paragraph lines all count.
+appear as HTML nodes. `dc-markdown` reads them from those nodes, and the anchor rules apply to them as usual. For
+Markdown, a standalone point anchor attaches to the next non-blank line of text that is not comment-only, so headings,
+list items, table rows, fence lines and ordinary paragraph lines all count.
 
 ## Sidecars
 
@@ -375,25 +387,31 @@ The JSON object has these fields:
 | `file`          | string           | The file as given, relative to the working directory when inside it, with `/` separators.    |
 | `line`          | number           | The requested line, 1-based.                                                                 |
 | `comments`      | array            | Every anchor covering the line, innermost first (shortest range, then earliest start).      |
-| `warnings`      | array of strings | Things the reader should know: the fallback table was used, the file did not parse cleanly, anchors have syntax errors, or a sidecar could not be read. Empty when there are none. |
+| `warnings`      | array of strings | Things the reader should know: the file did not parse cleanly, anchors have syntax errors, or a sidecar could not be read. Empty when there are none. |
 
 Each entry of `comments` has `id`, `kind` (`span` or `point`), `startLine`, `endLine`, `summary`, `comment` and `source`.
 The last three are `null` when no sidecar defines the id, so an agent can tell an uncommented anchor from no anchor.
 `comment` is the text exactly as stored. `summary` is the first paragraph with its lines joined by single spaces.
 `source` is the sidecar that supplied the text, relative to the working directory when inside it.
 
-The output of `dc show` is JSON on stdout. Problems that stop it from answering go to stderr.
+The output of `dc show` is JSON on stdout. Problems that stop it from answering go to stderr, and a missing or failed
+delegate is also described as JSON on stdout (see the exit codes below).
 
 #### `dc lint` output and exit codes
 
 `dc lint [--format text|json] [--git-root] [path...]` checks the given files and directories (default `.`). It skips
-`.git`, `node_modules`, any `target` directory next to a `Cargo.toml` or `pom.xml`, and files it has no tokenizer for. Findings are errors or warnings:
+`.git`, `node_modules`, any `target` directory next to a `Cargo.toml` or `pom.xml`, and files that no language handles
+(a file named explicitly gets an `unsupported` warning instead). Findings are errors or warnings:
 
 - **Errors:** every syntax error listed in [Syntax errors](#syntax-errors) (including an id outside `[A-Za-z0-9_-]+`), a
   sidecar that cannot be read or has a non-string key, a sidecar with no source file, a `.dc.yaml` path that is
   absolute or contains `..`, and a sidecar entry whose id is invalid or has no anchor.
+- **Errors that mean a file could not be checked**, which make `dc lint` exit 2: `unreadable`, `not-utf8`,
+  `missing-delegate` (the file's delegate is not installed), `delegate-failed` (it crashed, hung past its timeout,
+  answered with an error, or speaks another protocol) and `bad-languages` (a malformed `.dc-languages.yaml`). Such a
+  file gets one finding, and the run goes on with the other files.
 - **Warnings:** an anchor with no comment in any sidecar, a comment that shadows a farther one, unknown metadata
-  attributes, and notices that the fallback table was used or that a file did not parse cleanly.
+  attributes, a file that did not parse cleanly, and an explicitly named file that no language handles (`unsupported`).
 
 Lines and columns are 1-based, and a column counts characters (Unicode scalar values), not bytes or UTF-16 units, as in
 `rustc` messages. A tab counts as one character. An editor integration converts to its own unit.
@@ -418,17 +436,43 @@ replace same-named ones, and `prefer: {.h: c}` settles an ending that several la
 languages claim without a usable `prefer` is unsupported, never guessed. A malformed override file is an error that
 names it: `dc show` exits 2, and `dc lint` reports a `bad-languages` error, which also exits 2.
 
-`--delegate-dir <dir>` (`dc show` and `dc lint`) searches `<dir>` for delegates before `DC_DELEGATE_DIR` and `PATH`.
+`dc` looks for the delegate `dc-<name>` (`dc-<name>.exe` on Windows) in the directory given by `--delegate-dir <dir>`
+(`dc show` and `dc lint`), then in each directory listed in the `DC_DELEGATE_DIR` environment variable (separated like
+`PATH`: `:`, or `;` on Windows), then on `PATH`. One `dc` run starts at most one process per language and sends it every
+file of that language. Each request, and the delegate's greeting, may take 10 seconds; `DC_DELEGATE_TIMEOUT_MS` changes
+that limit.
 
-The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. The
-JSON format prints `{"schemaVersion": 1, "diagnostics": [...], "summary": {"errors": n, "warnings": n}}`, where each
-diagnostic has `file`, `line`, `column`, `severity`, `code` and `message`.
+The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. A
+`missing-delegate` finding is followed by a line `install: <url>`. The JSON format prints
+`{"schemaVersion": 1, "diagnostics": [...], "summary": {"errors": n, "warnings": n}}`, where each diagnostic has
+`file`, `line`, `column`, `severity`, `code` and `message`, and a `missing-delegate` diagnostic also has `delegate`
+(described under the exit codes below).
 
 | Exit code | Meaning                                                                       |
 |-----------|-------------------------------------------------------------------------------|
 | 0         | Success. For `dc lint`: no errors (warnings do not count).                    |
 | 1         | `dc lint` found errors.                                                       |
 | 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) no language handles it, or its `.dc-languages.yaml` is malformed (`bad-languages`), or its language delegate is missing (`missing-delegate`) or failed (`delegate-failed`). `dc lint` still reports its other findings before exiting. For a delegate problem `dc show` also prints `{"schemaVersion": 1, "error": {"code", "message", "delegate"}}` on stdout, where `delegate` (missing delegates only) has `name`, `language`, `version`, `asset` and `url`; a `dc lint` diagnostic carries the same `delegate` object. |
+
+#### Delegate protocol (version 1)
+
+`dc` starts a delegate as `dc-<name> serve` and talks to it over stdin and stdout, one JSON object per line, in UTF-8.
+The delegate writes nothing else to stdout; its diagnostics go to stderr. `dc-<name> --protocol` prints the greeting and
+exits, so a delegate can be probed without a session.
+
+1. The delegate first writes `{"hello":{"protocol":1,"name":"rust","version":"0.3.0"}}`. `dc` refuses a delegate whose
+   protocol number is not one it speaks (`delegate-failed`).
+2. `dc` sends one request per file: `{"id":7,"filename":"src/main.rs","text":"..."}`. The filename lets the delegate
+   choose a variant (TSX for `.tsx`). `dc` removes a byte order mark from the text before sending it.
+3. The delegate answers `{"id":7,"scan":{"comments":[...],"firstCodeCol":[...],"parseErrors":false}}`, or
+   `{"id":7,"error":"message"}`. Each comment has `startLine` (1-based), `startCol` (0-based byte column),
+   `startCharCol` (0-based column in Unicode scalar values), `endLine` (1-based) and `text` (the comment without its
+   delimiters and surrounding whitespace). `firstCodeCol` has one entry per line: `null` for a line with no code, or the
+   byte column of its first code token. `parseErrors` says the grammar reported syntax errors.
+4. When `dc` is done it closes the delegate's stdin, and the delegate exits.
+
+Delegates are released in lockstep with `dc`, under the same version. The protocol number changes only when the
+messages do.
 
 #### Reference implementation: build and size
 
@@ -457,15 +501,14 @@ formatting. It is a later optimization, not a requirement, because it ties relea
 
 Not applicable: tiny-rust's biggest savings come from dropping `std` and even libc, with custom entry points, inline
 assembly syscalls and linker scripts, which brings binaries down to a few kilobytes. `dc` needs file access, YAML
-parsing, tree-sitter and portable behavior on three operating systems, so it keeps `std`, and those techniques are out.
+parsing, child processes and portable behavior on three operating systems, so it keeps `std`, and those techniques are
+out.
 
 What will matter more than profile flags:
 
-- **Bundled tree-sitter grammars.** Each grammar adds a generated parser, often hundreds of kilobytes, and together they
-  will likely dominate the binary. The MVP bundles the nine languages listed under
-  [Bundled grammars](#bundled-grammars-mvp) and leaves the rest to the fallback table (see
-  [Recognizing comments](#recognizing-comments)). The grammars should be selectable at build time, so a smaller or larger
-  binary can be built. Their combined size is the first thing to measure.
+- **Grammars live in the delegates.** Each tree-sitter grammar adds a generated parser, often hundreds of kilobytes, so
+  none is linked into `dc`. Each delegate carries one grammar (TypeScript carries two, for `.ts` and `.tsx`), and a user
+  installs only the delegates for the languages they need. The delegates use the same release profile.
 - **Dependencies.** Prefer small crates and hand-written argument parsing over large frameworks, and avoid heavy
   formatting and regex machinery where simple string handling does the job. Check what each dependency adds with a size
   tool such as `cargo bloat` before accepting it.
@@ -475,8 +518,8 @@ What will matter more than profile flags:
   release channel that cannot accept that should ship the unpacked binary from `cargo build --release`. *(The caveat is
   general knowledge, not from tiny-rust, which does not cover Windows or macOS.)*
 
-Size is tracked with a budget in CI: the release workflow records each platform's binary size, and a large increase
-fails the build until someone accepts it. The numeric budget is an open question.
+Size is tracked, not enforced: the release workflow records the size of `dc` and of every delegate on each platform in
+the release notes. There is no numeric budget (see [Open questions](#open-questions)).
 
 ### VS Code extension
 
@@ -486,7 +529,9 @@ VS Code is the only supported editor. The extension:
   annotated code;
 - shows syntax errors, such as a `<dc x>` with no matching `</dc x>`;
 - jumps from the cursor to the associated comment or comments;
-- inserts a new anchor at the cursor, or around the selected text.
+- inserts a new anchor at the cursor, or around the selected text;
+- offers to download a missing language delegate from the GitHub release that matches its `dc`, and installs it only
+  if its sha256 matches the release's checksums.
 
 It should use the same core logic as the CLI so that both agree on the rules.
 
@@ -514,12 +559,10 @@ These are intended, but not part of the MVP.
 - **An MCP server**, as a thin wrapper over the CLI.
 - **An improved sidecar format**, replacing or complementing YAML.
 - **Other editors.**
-- **Language delegates.** Instead of bundling a tree-sitter grammar for each language in `dc`, `dc` would detect the
-  language from the file extension, or from a command-line override, and hand the language-specific work to a separate
-  executable on `PATH`, named `dc-<language>` (`dc-cpp`, `dc-markdown`, `dc-rust`), in the way `git` finds its
-  subcommands. If the delegate for a file's language is not installed, `dc` would print installation instructions for
-  it. This would keep the core binary small and let each language be added and released independently. It would also
-  need a defined protocol between `dc` and a delegate, and a decision on how delegates relate to the fallback table.
+- **Delegates through the editor's marketplace.** Language delegates are done (see
+  [Recognizing comments](#recognizing-comments) and the [delegate protocol](#delegate-protocol-version-1)), and today
+  they are downloaded from the GitHub release, by hand or by the VS Code extension on request. Publishing the extension
+  to the VS Code Marketplace and Open VSX, possibly with one supplemental extension per delegate, is the next step.
 - **Package manager distribution.** `dc` and its delegates installable with Homebrew, winget and Chocolatey.
 
 ## Success criteria
@@ -533,6 +576,8 @@ These are intended, but not part of the MVP.
 
 ## Open questions
 
-- The binary size budget per platform, and which tree-sitter grammars fit inside it.
-- How a project extends or overrides the language mapping and the fallback delimiter table, for example through a
-  configuration file, and where that file lives.
+- The binary size budget per platform. With the grammars moved into delegates, the core no longer grows with each
+  language, and [M5](milestones/m5-everything-else.md#dropped) dropped the budget.
+
+Resolved: a project extends or overrides the language mapping with `.dc-languages.yaml` (see
+[Choosing the language and the delegates](#choosing-the-language-and-the-delegates)).

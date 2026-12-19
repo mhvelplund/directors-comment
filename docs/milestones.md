@@ -12,7 +12,7 @@ support, and last everything else.
 | M2 | [Basic VS Code extension](milestones/m2-vscode-extension.md) (done)                 | Comments visible in the editor: panel, hover, diagnostics, insert anchor                                  | M1         |
 | M3 | [CI/CD, release and versioning](milestones/m3-cicd-release-versioning.md) (done)    | Tagged releases with binaries for all targets and a self-contained VSIX                                   | M1, M2     |
 | M4 | [Basic agent skill](milestones/m4-agent-skill.md) (done)                            | A skill that makes agents read, preserve and update comments                                              | M1, M3     |
-| M5 | [Language delegates and Marketplace distribution](milestones/m5-everything-else.md) | Per-language delegates, the VSIX published to the Marketplace and Open VSX, a `build-std` size experiment | M1 to M4   |
+| M5 | [Language delegates and Marketplace distribution](milestones/m5-everything-else.md) | Per-language delegates (done), VSIX on the Marketplace and Open VSX, a `build-std` size experiment        | M1 to M4   |
 
 ## Platforms
 
@@ -49,8 +49,9 @@ mise is introduced in M1 (Rust), extended in M2 (Node), and used by CI in M3.
   from the CLI. See [M2](milestones/m2-vscode-extension.md).
 - **The format is frozen at the end of M1.** The JSON schema, exit codes and sidecar naming are decided there, because
   M2 and M4 depend on them.
-- **Grammars start small.** M1 bundles four tree-sitter grammars and the fallback table. New languages arrive as
-  delegates in M5, and not as more bundled grammars.
+- **Grammars start small.** M1 bundled four tree-sitter grammars and a fallback delimiter table. M5 moved every
+  grammar into a language delegate and removed the table: `dc` itself knows no language, and new languages arrive as
+  delegates.
 
 ## Spec coverage
 
@@ -58,13 +59,13 @@ mise is introduced in M1 (Rust), extended in M2 (Node), and used by CI in M3.
 |------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
 | [Pitch](specification.md#pitch), [Goals](specification.md#goals-non-goals-anti-goals), [Concepts](specification.md#concepts) | M1                                                                                                |
 | [Anchor syntax](specification.md#anchor-syntax), [Syntax errors](specification.md#syntax-errors)                             | M1                                                                                                |
-| [Recognizing comments](specification.md#recognizing-comments)                                                                | M1 (four grammars and fallback), M5 (delegates)                                                   |
+| [Recognizing comments](specification.md#recognizing-comments)                                                                | M1 (four grammars and fallback), M5 (delegates, done)                                             |
 | [Sidecars](specification.md#sidecars), [Comment content](specification.md#comment-content)                                   | M1                                                                                                |
 | [CLI](specification.md#cli)                                                                                                  | M1                                                                                                |
 | [Reference implementation: build and size](specification.md#reference-implementation-build-and-size)                         | M1 (profile), M3 (platforms, size reporting), M5 (`build-std` experiment)                         |
 | [VS Code extension](specification.md#vs-code-extension)                                                                      | M2                                                                                                |
 | [Agent skill](specification.md#agent-skill)                                                                                  | M4                                                                                                |
 | [Staleness via git blame](specification.md#staleness-via-git-blame)                                                          | Deferred                                                                                          |
-| [Later work](specification.md#later-work)                                                                                    | M5 (delegates, VSIX publishing), the rest deferred                                                |
+| [Later work](specification.md#later-work)                                                                                    | M5 (delegates done, VSIX publishing next), the rest deferred                                      |
 | [Success criteria](specification.md#success-criteria)                                                                        | 1: M2, 2 and 4: M1, 3: M4                                                                         |
-| [Open questions](specification.md#open-questions)                                                                            | JSON schema, exit codes and sidecar naming: M1. Size budget: dropped. Mapping override: deferred. |
+| [Open questions](specification.md#open-questions)                                                                            | JSON schema, exit codes and sidecar naming: M1. Size budget: dropped. Mapping override: M5.       |

@@ -19,13 +19,27 @@ Releases are automatic. Merging to `main` publishes a release when the merged co
 
 3. If a release is due, commitizen updates the version files and `CHANGELOG.md`, makes a `chore(release): X → Y [skip ci]`
    commit and the tag `vY`, and the workflow pushes both.
-4. For each platform the workflow runs the tests, builds the size-optimized binary, and packs a VSIX with that binary
-   bundled in `bin/`. A GitHub release for the tag gets:
-   `dc-x86_64-unknown-linux-musl`, `dc-aarch64-apple-darwin`, `dc-x86_64-pc-windows-msvc.exe`, `SHA256SUMS`,
-   three `directors-comment-<platform>-<version>.vsix` files, and notes made of the changelog section and a size table.
-   The size table is also kept as the `sizes` CI artifact. Sizes are only reported; the budget is a later milestone.
+4. For each platform the workflow runs the tests, builds the size-optimized `dc` and the nine language delegates
+   (`mise run build:release`, UPX-packed except on macOS), collects them in `dist/` (`mise run dist`), smoke tests every
+   delegate through the packed `dc` (`scripts/smoke-delegates.sh dist`: `dc show` on a fixture in
+   `cli/tests/fixtures/smoke/`, with only that delegate on `DC_DELEGATE_DIR`), and packs a VSIX with `dc` bundled in
+   `bin/`. The VSIX does not bundle delegates. A GitHub release for the tag gets, for each target
+   (`x86_64-unknown-linux-musl`, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`):
 
-Publishing the VSIX to the Marketplace is manual.
+   | Asset | What |
+   |---|---|
+   | `dc-<target>[.exe]` | the `dc` CLI |
+   | `dc-<language>-<target>[.exe]` | a delegate, for `go`, `rust`, `typescript`, `javascript`, `python`, `c`, `cpp`, `shell` and `markdown` |
+   | `directors-comment-<platform>-<version>.vsix` | the extension with `dc` bundled (`linux-x64`, `darwin-arm64`, `win32-x64`) |
+
+   `.exe` is for the Windows target only. One `SHA256SUMS` lists every binary. The notes are the changelog section, a
+   paragraph on installing delegates and a size table of every binary, which is also kept as the `sizes` CI artifact.
+   Sizes are only reported, not enforced. An installed delegate is named `dc-<language>[.exe]`, without the target.
+   `dc` and the delegates share one version, and a missing-delegate finding names the asset of `dc`'s own version and
+   target.
+
+Publishing the VSIX to the Marketplace is manual. Automatic publishing to the Marketplace and Open VSX is the next part
+of [M5](milestones/m5-everything-else.md#publishing-the-vsix).
 
 ## Versioning policy
 
@@ -34,15 +48,17 @@ breaking change bumps the minor version. `dc --version` prints the version and t
 the format version changes only with the specification. The extension has the same version as the tag, and its
 `dcVersion` field names the `dc` it bundles (always the same).
 
-The version is stored in `.cz.toml` and copied into `cli/Cargo.toml`, `cli/Cargo.lock` and `extension/package.json`
-(`version` and `dcVersion`). Never edit them by hand; `mise run version:check` verifies they agree.
+The version is stored in `.cz.toml` and copied into `cli/Cargo.toml` (`workspace.package.version`, which every crate
+of the workspace, delegates included, inherits), `cli/Cargo.lock` and `extension/package.json` (`version` and
+`dcVersion`). Never edit them by hand; `mise run version:check` verifies they agree.
 
 ## Commands
 
 ```sh
 mise run release:dry-run      # what the next bump would do, changing nothing
-mise run build:release        # the size-optimized, UPX-packed binary (CARGO_BUILD_TARGET picks a target)
-mise run dist                 # copy it to dist/ with sha256 and size
+mise run build:release        # size-optimized, UPX-packed dc and delegates (CARGO_BUILD_TARGET picks a target)
+mise run dist                 # copy them to dist/ under their asset names, each with sha256 and size
+bash scripts/smoke-delegates.sh dist  # dc show through each delegate in dist/, as the release workflow does
 ```
 
 `mise run release:bump` does what CI does, locally. Normally you should not run it.
@@ -69,8 +85,23 @@ irm https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/
 ```
 
 Both fetch the latest release, check its SHA-256 and install to `~/.local/bin` (or `$DC_INSTALL_DIR`). Pass a tag to
-install a specific version. The binaries are not code-signed. Downloading with curl does not set the macOS quarantine
-flag; a binary downloaded in a browser may be blocked by Gatekeeper, so run `xattr -d com.apple.quarantine dc`.
+install a specific version. Name delegates to install them instead of `dc`, as `dc-<language>`, from the release that
+matches `dc --version`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh -s -- v<version> rust go
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.ps1))) -Version v<version> -Delegate rust,go
+```
+
+`--dry-run` (before the version) and `-DryRun` print the assets and URLs without downloading. `dc` finds the delegates
+in the directories of `DC_DELEGATE_DIR`, then on `PATH`.
+
+The binaries are not code-signed. Downloading with curl does not set the macOS quarantine flag; a binary downloaded in a
+browser may be blocked by Gatekeeper, so run `xattr -d com.apple.quarantine dc` (and likewise for each delegate).
 
 The VSIX of the matching platform needs no separate `dc`: the extension uses `dc.path` if set, then its bundled binary,
-then `dc` on `PATH`.
+then `dc` on `PATH`. It downloads a missing delegate on request into its global storage (`delegates/<version>/`),
+after checking it against `SHA256SUMS`.

@@ -23,7 +23,7 @@ dir = "cli"
 run = "cargo build --workspace"
 
 [tasks."build:release"]
-description = "Build the size-optimized dc binary and compress it with UPX (not on macOS); set CARGO_BUILD_TARGET to pick a target"
+description = "Build the size-optimized dc and delegate binaries and compress them with UPX (not on macOS); set CARGO_BUILD_TARGET to pick a target"
 run = "bash scripts/build-release.sh"
 
 [tasks."version:check"]
@@ -92,5 +92,5 @@ description = "Bump the version, update the changelog, commit and tag (CI does t
 run = "cz bump --yes"
 
 [tasks.dist]
-description = "Collect the release binary with its sha256 and size in dist/ (run build:release first). TARGET names the asset."
+description = "Collect the release binaries (dc and the delegates) with their sha256 and size in dist/ (run build:release first). TARGET names the assets."
 run = "bash scripts/dist.sh"
