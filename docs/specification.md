@@ -444,10 +444,11 @@ What will matter more than profile flags:
 - **Dependencies.** Prefer small crates and hand-written argument parsing over large frameworks, and avoid heavy
   formatting and regex machinery where simple string handling does the job. Check what each dependency adds with a size
   tool such as `cargo bloat` before accepting it.
-- **Post-processing with UPX** is optional and not part of the default release. It can shrink a binary substantially but
-  is known to trigger antivirus false positives on Windows and to interfere with code signing on macOS, so each release
-  channel should decide for itself. *(This caveat is general knowledge, not from tiny-rust, which does not cover Windows
-  or macOS.)*
+- **Post-processing with UPX** shrinks the binary substantially (the first release build went from 5.1 MiB to 0.5 MiB
+  with `upx --best --lzma`) and is part of `mise run build:release` on Linux and Windows. It is skipped on macOS, where
+  UPX has no build and interferes with code signing. UPX is known to trigger antivirus false positives on Windows, so a
+  release channel that cannot accept that should ship the unpacked binary from `cargo build --release`. *(The caveat is
+  general knowledge, not from tiny-rust, which does not cover Windows or macOS.)*
 
 Size is tracked with a budget in CI: the release workflow records each platform's binary size, and a large increase
 fails the build until someone accepts it. The numeric budget is an open question.
