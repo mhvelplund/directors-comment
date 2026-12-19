@@ -1,3 +1,9 @@
+## v0.4.1 (2026-12-19)
+
+### Fix
+
+- **cli**: find the delegates for unit tests when building for an explicit target (#15)
+
 ## v0.4.0 (2026-12-19)
 
 ### BREAKING CHANGE
