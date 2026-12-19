@@ -20,12 +20,12 @@ repos:
       # Exit code 1 means dc lint found errors; warnings do not fail the hook. dc reads comments through the language
       # delegates, so the whole workspace is built first and DC_DELEGATE_DIR points at it.
       - id: dc-lint
-        name: dc lint cli/src
+        name: dc lint cli/src cli/crates cli/delegates
         entry: >-
           mise exec -- bash -c 'cargo build -q --workspace --manifest-path cli/Cargo.toml &&
-          DC_DELEGATE_DIR=cli/target/debug cargo run -q --manifest-path cli/Cargo.toml -- lint cli/src'
+          DC_DELEGATE_DIR=cli/target/debug cargo run -q --manifest-path cli/Cargo.toml -- lint cli/src cli/crates cli/delegates'
         language: system
-        files: ^cli/src/
+        files: ^cli/(src|crates|delegates)/
         pass_filenames: false
 
       # Rejects commit messages that are not Conventional Commits (needs `mise run hooks:install`).
