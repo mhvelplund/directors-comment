@@ -3,6 +3,7 @@
   "displayName": "Director's Comments",
   "description": "See and navigate director's comments (dc anchors and YAML sidecars) in VS Code.",
   "version": "0.1.0",
+  "dcVersion": "0.1.0",
   "publisher": "mhvelplund",
   "license": "MIT",
   "private": true,

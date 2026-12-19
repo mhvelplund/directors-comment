@@ -305,3 +305,10 @@ fn lint_stdin_filename_rejects_paths() {
     assert_eq!(code, 2);
     assert!(err.contains("cannot be combined"));
 }
+
+#[test]
+fn version_reports_package_and_format_versions() {
+    let (code, out, _) = dc("spec", &["--version"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.trim(), format!("dc {} (format {})", env!("CARGO_PKG_VERSION"), dc::FORMAT_VERSION));
+}

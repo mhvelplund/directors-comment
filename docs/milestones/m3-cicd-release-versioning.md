@@ -81,3 +81,15 @@ distribution and agent sandbox, and the tree-sitter C code builds under it.
   but musl needs extra setup if chosen.
 - **macOS Gatekeeper** on unsigned binaries. Mitigation: document `xattr -d com.apple.quarantine`, and have the install
   script fetch with curl, which does not set the quarantine flag.
+
+## Outcome
+
+Decisions made while building M3 (the procedure is in [`docs/releasing.md`](../releasing.md)):
+
+- **Linux is a static `x86_64-unknown-linux-musl` build.** CI installs `musl-tools`; the tree-sitter C code builds and UPX packs it.
+- **Versioning uses [commitizen](https://commitizen-tools.github.io/commitizen/).** Every merge to `main` runs `cz bump`,
+  which picks the version from the Conventional Commits, updates `CHANGELOG.md`, commits and tags. The release workflow
+  then builds and publishes in the same run. The version lives in `.cz.toml` and is copied into `cli/Cargo.toml`,
+  `cli/Cargo.lock` and `extension/package.json`, because commitizen's `cargo` and `npm` providers only read a manifest
+  in the repository root. `mise run version:check` (part of `mise run check`) fails if they disagree.
+- The bump is pushed by a GitHub App, so it can bypass branch protection.

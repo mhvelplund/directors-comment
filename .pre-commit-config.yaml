@@ -24,3 +24,10 @@ repos:
         language: system
         files: ^cli/src/
         pass_filenames: false
+
+      # Rejects commit messages that are not Conventional Commits (needs `mise run hooks:install`).
+      - id: commitizen-check
+        name: cz check (commit message)
+        entry: mise exec -- cz check --allow-abort --commit-msg-file
+        language: system
+        stages: [commit-msg]

@@ -5,3 +5,5 @@
 /extension/out/
 /extension/schema/
 *.vsix
+/extension/bin/
+/dist/

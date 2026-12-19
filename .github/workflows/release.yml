@@ -1,0 +1,160 @@
+name: Release
+
+# Every merge to main runs commitizen. If the commits since the last tag call for a release, it bumps the version,
+# updates CHANGELOG.md, commits and tags; then the binaries and VSIXs are built and attached to a GitHub release.
+# The bump commit and tag are pushed as a GitHub App so they can bypass branch protection. See docs/releasing.md.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    # The bump commit also carries [skip ci]; this guards against a loop if that ever changes.
+    if: ${{ !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.bump.outputs.released }}
+      tag: ${{ steps.bump.outputs.tag }}
+      version: ${{ steps.bump.outputs.version }}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ vars.DC_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DC_RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - uses: jdx/mise-action@v5
+      - name: Commit as the GitHub App
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          id=$(gh api "/users/${SLUG}[bot]" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+      - name: Bump version, changelog and tag
+        id: bump
+        run: |
+          set +e
+          cz bump --yes
+          status=$?
+          set -e
+          # 21 means no commit since the last tag calls for a release (only chore commits).
+          if [ "$status" -eq 21 ]; then
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            echo "No releasable commits."
+            exit 0
+          fi
+          [ "$status" -eq 0 ] || exit "$status"
+          version=$(git describe --tags --abbrev=0 | sed 's/^v//')
+          bash scripts/check-versions.sh "$version"
+          git push origin HEAD:main --follow-tags
+          {
+            echo "released=true"
+            echo "tag=v$version"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: bump
+    if: needs.bump.outputs.released == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, vsce: linux-x64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, vsce: darwin-arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, vsce: win32-x64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bump.outputs.tag }}
+      - uses: jdx/mise-action@v5
+      - name: Versions agree with the tag
+        run: bash scripts/check-versions.sh "$VERSION"
+      - name: Install the musl toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add "$CARGO_BUILD_TARGET"
+      - name: Test
+        run: mise run test
+      - name: Build the size-optimized binary
+        run: mise run build:release
+      - name: Collect binary, checksum and size
+        run: mise run dist
+      - name: Bundle dc into the VSIX for this platform
+        run: |
+          ext=""
+          [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          mkdir -p extension/bin
+          cp "dist/dc-$TARGET$ext" "extension/bin/dc$ext"
+          mise run ext:package -- --target ${{ matrix.vsce }}
+          mv extension/*.vsix dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [bump, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bump.outputs.tag }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+      - name: Checksums, sizes and notes
+        run: |
+          cd dist
+          cat ./*.sha256 > SHA256SUMS
+          rm ./*.sha256
+          {
+            echo "| Binary | Size (bytes) |"
+            echo "|---|---|"
+            awk -F'\t' '{printf "| `%s` | %s |\n", $1, $2}' ./*.size
+          } > SIZES.md
+          cd ..
+          # The changelog section of this tag, then the size table.
+          awk -v h="## ${TAG} " 'index($0, h) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          { echo; echo "### Binary sizes"; echo; cat dist/SIZES.md; } >> notes.md
+          cat notes.md
+      # Sizes are also kept as a CI artifact; the enforced size budget is a later milestone.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sizes
+          path: dist/SIZES.md
+      - name: Create the GitHub release
+        run: |
+          rm dist/*.size dist/SIZES.md
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag dist/*

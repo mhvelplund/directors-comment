@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `dc` is the reference CLI for "Director's Comments": tiny anchors in source comments point to markdown notes stored in
 YAML sidecars. `docs/specification.md` defines the behavior; `docs/milestones.md` slices the work (M1, the format and
-CLI, M2, the VS Code extension, and M4, the agent skill, are done; CI/release (M3) and extras follow).
+CLI, M2, the VS Code extension, M3, CI/release, and M4, the agent skill, are done; extras follow).
 
 ## Commands
 
@@ -17,6 +17,7 @@ mise install            # Rust toolchain (also gh, node)
 mise run check          # what CI runs: lint (cargo fmt --check, clippy -D warnings) + test
 mise run build          # debug build; mise puts cli/target/debug on PATH
 mise run build:release  # size-optimized (opt-level z, LTO, panic=abort), then UPX-packed except on macOS
+mise run release:dry-run  # what commitizen would release; mise run version:check verifies the version files agree
 mise run fmt
 
 cd cli && cargo test <name>        # single test
@@ -30,7 +31,12 @@ read the source text from stdin (unsaved editor buffers); sidecars still come fr
 Extension (`extension/`, TypeScript, Node pinned in `mise.toml`): `mise run ext:test | ext:lint | ext:build |
 ext:package` (the VSIX). `check` includes the extension. Tests run with Node's built-in runner and type stripping, so use
 only erasable TypeScript syntax (no parameter properties or enums). Modules without a `vscode` import (`dc.ts`,
-`anchors.ts`, `render.ts`, `cache.ts`) hold the logic and are tested directly; the rest wires them to VS Code.
+`anchors.ts`, `render.ts`, `cache.ts`, `binary.ts`) hold the logic and are tested directly; the rest wires them to VS Code.
+
+Releases are automatic: a merge to `main` runs commitizen (`.cz.toml`, `.github/workflows/release.yml`), which bumps the
+version, updates `CHANGELOG.md`, tags, and publishes binaries and VSIXs. Never edit the version in `cli/Cargo.toml`,
+`cli/Cargo.lock` or `extension/package.json` by hand; see `docs/releasing.md`. PR titles must be Conventional Commits
+because the squash commit takes them.
 
 ## Architecture
 
