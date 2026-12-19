@@ -100,10 +100,12 @@ jobs:
           rustup target add "$CARGO_BUILD_TARGET"
       - name: Test
         run: mise run test
-      - name: Build the size-optimized binary
+      - name: Build the size-optimized binaries (dc and the delegates)
         run: mise run build:release
-      - name: Collect binary, checksum and size
+      - name: Collect binaries, checksums and sizes
         run: mise run dist
+      - name: Smoke test the delegates
+        run: bash scripts/smoke-delegates.sh dist
       - name: Bundle dc into the VSIX for this platform
         run: |
           ext=""
@@ -146,9 +148,21 @@ jobs:
             awk -F'\t' '{printf "| `%s` | %s |\n", $1, $2}' ./*.size
           } > SIZES.md
           cd ..
-          # The changelog section of this tag, then the size table.
+          # The changelog section of this tag, a note on the delegates, then the size table.
           awk -v h="## ${TAG} " 'index($0, h) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
-          { echo; echo "### Binary sizes"; echo; cat dist/SIZES.md; } >> notes.md
+          {
+            echo
+            echo "### Language delegates"
+            echo
+            echo "\`dc\` reads comments through one delegate per language. Each is a separate asset, \`dc-<language>-<target>\`"
+            echo "(go, rust, typescript, javascript, python, c, cpp, shell, markdown). \`dc\` finds them in \`DC_DELEGATE_DIR\` or on"
+            echo "\`PATH\` as \`dc-<language>\`. Install some with \`install.sh\` (\`sh -s -- ${TAG} rust go\`) or \`install.ps1\`"
+            echo "(\`-Version ${TAG} -Delegate rust,go\`)."
+            echo
+            echo "### Binary sizes"
+            echo
+            cat dist/SIZES.md
+          } >> notes.md
           cat notes.md
       # Sizes are also kept as a CI artifact; the enforced size budget is a later milestone.
       - uses: actions/upload-artifact@v7
