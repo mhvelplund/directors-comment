@@ -26,19 +26,19 @@ separate `dc-<language>` executable, and each language is released on its own. F
 
 ### Scope
 
-- **A protocol between `dc` and a delegate.** The spec leaves this open. It must define:
+- **A protocol between `dc` and a delegate.** (resolved, see [Outcome](#outcome)) The spec leaves this open. It must define:
   - what a delegate returns: comment spans and code-line classification only (so `dc` keeps the anchor and sidecar
     rules in one place), or a full `show` and `lint` result;
   - a version handshake, tied to the format version;
   - how errors and unsupported files are reported.
-- **How delegates relate to the fallback table.** Decide what happens when a delegate is missing: print installation
+- **How delegates relate to the fallback table.** (resolved, see [Outcome](#outcome)) Decide what happens when a delegate is missing: print installation
   instructions (the spec's default), or fall back to the delimiter table where it covers the language.
-- **Discovery.** The spec says `PATH`, the way `git` finds subcommands. Delegates shipped inside a VSIX are not on
+- **Discovery.** (resolved, see [Outcome](#outcome)) The spec says `PATH`, the way `git` finds subcommands. Delegates shipped inside a VSIX are not on
   `PATH`, so also decide between prepending each delegate's `bin` directory to the `PATH` of the spawned process, and
   passing the delegate paths to `dc` explicitly.
-- **A pilot.** Extract one of the four bundled grammars (Markdown is the cheapest to verify) into a `dc-<language>`
+- **A pilot.** (resolved, see [Outcome](#outcome)) Extract one of the four bundled grammars (Markdown is the cheapest to verify) into a `dc-<language>`
   delegate. Keep the others bundled until the protocol has held up.
-- **Core stays usable alone.** Decide whether the core keeps the grammars it has today. This decision sets the cost of
+- **Core stays usable alone.** (resolved, see [Outcome](#outcome)) Decide whether the core keeps the grammars it has today. This decision sets the cost of
   every later step, so it is made first.
 
 ### Out of scope
@@ -48,8 +48,10 @@ separate `dc-<language>` executable, and each language is released on its own. F
 
 ### Open questions
 
-- Are delegates versioned in lockstep with `dc` (one commitizen version, as now) or independently?
-- Does `dc` outside VS Code still need delegates, given that the README leads with VSIX downloads?
+- Are delegates versioned in lockstep with `dc` (one commitizen version, as now) or independently? (resolved, see
+  [Outcome](#outcome))
+- Does `dc` outside VS Code still need delegates, given that the README leads with VSIX downloads? (resolved, see
+  [Outcome](#outcome))
 
 ### Acceptance criteria
 

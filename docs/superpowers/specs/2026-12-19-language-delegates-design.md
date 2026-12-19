@@ -112,7 +112,8 @@ for the extension.
 delegate writes nothing else to stdout. Diagnostics go to stderr.
 
 - On start, the delegate writes `{"hello": {"protocol": 1, "name": "rust", "version": "0.3.0"}}`. `dc` refuses a delegate
-  whose protocol number it does not implement, and warns when the version differs from its own.
+  whose protocol number it does not implement. It does not warn when the version differs from its own: the contract is
+  the protocol number, and delegates are released in lockstep with `dc`.
 - `dc` sends `{"id": 7, "filename": "src/main.rs", "text": "..."}`. The filename lets a delegate choose a variant
   (`.tsx` versus `.ts`, JavaScript versus JSX). `text` is the source with no byte order mark handling required of the
   delegate beyond what `dc` already does.
@@ -152,7 +153,8 @@ Language specifics:
 ### Build and release
 
 CI builds `dc` and every delegate for each of the three targets, packs them with UPX where `dc` is packed, and uploads them
-as `dc-<name>-<target>[.exe]` with a `.sha256` file, beside the existing `dc-<target>` assets. The size report lists every
+as `dc-<name>-<target>[.exe]`, beside the existing `dc-<target>` assets. The checksums of all assets are published in
+one combined `SHA256SUMS` file; there is no per-asset `.sha256` file. The size report lists every
 binary. The release notes list the delegate assets. `scripts/dist.sh` and the release workflow change accordingly.
 
 ### VS Code extension
@@ -175,7 +177,7 @@ carry on as if the file had no comments.
 - **Asking.** The agent asks before installing anything. Installing downloads and runs a binary, so it is always the user's
   decision, and "no" means carrying on without comments for that language and saying so.
 - **Installing.** On yes, the agent follows a short recipe in a reference file: download the asset for the platform from the
-  release that matches `dc --version`, together with its `.sha256` file, verify the checksum, make it executable, put it in a
+  release that matches `dc --version`, together with the release's `SHA256SUMS` file, verify the checksum, make it executable, put it in a
   directory on `PATH` (or in a directory named by `DC_DELEGATE_DIR`), and run the failed command again. If the checksum does
   not match, it stops and reports it. The finding carries the exact asset name and URL, so the agent does not construct them.
 - **Size.** `cli/tests/skill.rs` fails if `SKILL.md` passes 6,000 bytes, and it is at 5,101. The skill itself gets a few
