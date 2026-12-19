@@ -747,3 +747,42 @@ fn malformed_override_file_is_an_error_naming_the_file() {
     assert_eq!(code, 2, "{out}{err}");
     assert!(out.contains(".dc-languages.yaml"), "{out}");
 }
+
+/// Writes `text` and a sidecar with entry `a` as `file` in a fresh project and checks `show` and `lint` through the real delegate.
+fn real_delegate_round_trip(tag: &str, file: &str, text: &str, show_line: usize) {
+    let dir = tmp(tag);
+    std::fs::write(dir.join(file), text).unwrap();
+    std::fs::write(dir.join(format!(".{file}.dc.yaml")), "a: Explained\n").unwrap();
+    let target = format!("{file}:{show_line}");
+    let (code, out, err) = output(dc_cmd().args(["show", &target]).current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(ids(&serde_json::from_str(&out).unwrap()), vec!["a"], "{file}");
+    let (code, out, err) = output(dc_cmd().args(["lint"]).current_dir(&dir));
+    assert_eq!(code, 0, "{file}: {out}{err}");
+    assert!(!out.contains("error["), "{file}: {out}");
+}
+
+#[test]
+fn real_javascript_delegate_serves_show_and_lint() {
+    real_delegate_round_trip("e2e-js", "x.js", "// <dc a>\nconst x = 1;\n// </dc a>\n", 2);
+}
+
+#[test]
+fn real_c_delegate_serves_show_and_lint() {
+    real_delegate_round_trip("e2e-c", "x.c", "// <dc a>\nint x;\n// </dc a>\n", 2);
+}
+
+#[test]
+fn real_cpp_delegate_serves_show_and_lint() {
+    real_delegate_round_trip("e2e-cpp", "x.cpp", "// <dc a>\nclass A {};\n// </dc a>\n", 2);
+}
+
+#[test]
+fn real_shell_delegate_serves_show_and_lint() {
+    real_delegate_round_trip("e2e-sh", "x.sh", "# <dc a>\necho hi\n# </dc a>\n", 2);
+}
+
+#[test]
+fn extensionless_bash_shebang_routes_to_the_shell_delegate() {
+    real_delegate_round_trip("e2e-shebang", "run", "#!/usr/bin/env bash\n# <dc a>\necho hi\n# </dc a>\n", 3);
+}

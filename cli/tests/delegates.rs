@@ -91,6 +91,59 @@ const ROWS: &[Row] = &[
         comments: &["<dc 1/>", "c", "t"],
         code_lines: &[2, 5],
     },
+    Row {
+        delegate: "python",
+        filename: "a.py",
+        source: "# <dc a>\ndef f():\n    \"\"\"# <dc b/>\"\"\"\n    return 1\n# </dc a>\n",
+        comments: &["<dc a>", "</dc a>"],
+        code_lines: &[2, 3, 4],
+    },
+    Row {
+        delegate: "javascript",
+        filename: "a.js",
+        source: "// <dc 1/>\nconst s = \"// <dc 2/>\";\nlet x = 1; // t\n/* b */\n",
+        comments: &["<dc 1/>", "t", "b"],
+        code_lines: &[2, 3],
+    },
+    Row {
+        delegate: "javascript",
+        filename: "a.jsx",
+        source: "// <dc 1/>\nconst e = <div>{/* in jsx */}hi</div>;\n",
+        comments: &["<dc 1/>", "in jsx"],
+        code_lines: &[2],
+    },
+    Row { delegate: "javascript", filename: "a.mjs", source: "export const x = 1; // t\n", comments: &["t"], code_lines: &[1] },
+    Row {
+        delegate: "c",
+        filename: "a.c",
+        source: "// <dc 1/>\nchar *s = \"// <dc 2/>\";\nint x; /* t */\n",
+        comments: &["<dc 1/>", "t"],
+        code_lines: &[2, 3],
+    },
+    Row { delegate: "c", filename: "a.h", source: "/* <dc 1/> */\nint f(void); // t\n", comments: &["<dc 1/>", "t"], code_lines: &[2] },
+    Row {
+        delegate: "cpp",
+        filename: "a.cpp",
+        source: "// <dc 1/>\nconst char *s = \"// <dc 2/>\";\nclass A {}; // t\n",
+        comments: &["<dc 1/>", "t"],
+        code_lines: &[2, 3],
+    },
+    Row {
+        delegate: "cpp",
+        filename: "a.h",
+        source: "/* <dc 1/> */\nclass A { int x; }; // t\n",
+        comments: &["<dc 1/>", "t"],
+        code_lines: &[2],
+    },
+    Row {
+        delegate: "shell",
+        filename: "a.sh",
+        source: "echo \"# <dc 1/>\"\n# <dc 2/>\necho $# # t\n",
+        comments: &["<dc 2/>", "t"],
+        code_lines: &[1, 3],
+    },
+    // The bash grammar reports a shebang line as a comment node, so it is a comment here too.
+    Row { delegate: "shell", filename: "a.sh", source: "#!/bin/sh\necho hi\n", comments: &["!/bin/sh"], code_lines: &[2] },
 ];
 
 #[test]
@@ -136,6 +189,16 @@ fn non_ascii_text_before_a_comment_splits_byte_and_char_columns() {
     assert_eq!((ts.comments[0].start_col, ts.comments[0].start_char_col), (19, 16));
     let md = ask("markdown", "a.md", "é日 <!-- t -->\n");
     assert_eq!((md.comments[0].start_col, md.comments[0].start_char_col), (6, 3));
+    let js = ask("javascript", "a.js", "const s = \"é日\"; // t\n");
+    assert_eq!((js.comments[0].start_col, js.comments[0].start_char_col), (19, 16));
+    let py = ask("python", "a.py", "s = \"é日\"  # t\n");
+    assert_eq!((py.comments[0].start_col, py.comments[0].start_char_col), (13, 10));
+    let c = ask("c", "a.c", "char *s = \"é日\"; // t\n");
+    assert_eq!((c.comments[0].start_col, c.comments[0].start_char_col), (19, 16));
+    let cpp = ask("cpp", "a.cpp", "const char *s = \"é日\"; // t\n");
+    assert_eq!((cpp.comments[0].start_col, cpp.comments[0].start_char_col), (25, 22));
+    let sh = ask("shell", "a.sh", "echo \"é日\" # t\n");
+    assert_eq!((sh.comments[0].start_col, sh.comments[0].start_char_col), (13, 10));
 }
 
 #[test]
@@ -156,6 +219,11 @@ fn crlf_matches_lf() {
         ("go", "a.go", "package main\n\n// c\nvar x = 1 // t\n/* a\n b */\n"),
         ("rust", "a.rs", "// <dc 1>\nfn f() {} /* <dc 2/> */\n/// <dc 3/>\nfn g() {}\n"),
         ("typescript", "a.ts", "// <dc 1/>\nconst x: number = 1; // t\n/* a\n b */\n"),
+        ("javascript", "a.js", "// <dc 1/>\nconst x = 1; // t\n/* a\n b */\n"),
+        ("python", "a.py", "# <dc 1/>\nx = 1  # t\n"),
+        ("c", "a.c", "// <dc 1/>\nint x; // t\n/* a\n b */\n"),
+        ("cpp", "a.cpp", "// <dc 1/>\nint x; // t\n/* a\n b */\n"),
+        ("shell", "a.sh", "# <dc 1/>\necho hi # t\n"),
         ("markdown", "a.md", "# Title\n\n<!-- <dc 1/> -->\ntext <!-- t -->\n\n```\n<!-- no -->\n```\n"),
     ];
     for (delegate, filename, lf) in cases {
@@ -171,10 +239,39 @@ fn crlf_matches_lf() {
 
 #[test]
 fn hello_and_protocol_flag() {
-    for name in ["go", "rust", "typescript", "markdown", "python"] {
+    for name in ["go", "rust", "typescript", "javascript", "python", "c", "cpp", "shell", "markdown"] {
         let out = Command::new(delegate_bin(name)).arg("--protocol").output().unwrap();
         assert!(out.status.success());
         let expected = dc_protocol::hello_line(name, env!("CARGO_PKG_VERSION"));
         assert_eq!(String::from_utf8(out.stdout).unwrap().trim_end(), expected);
     }
+}
+
+#[test]
+fn syntax_errors_set_parse_errors_and_still_read_comments() {
+    let cases = [
+        ("javascript", "a.js", "// c\nconst = ;\n"),
+        ("javascript", "a.jsx", "// c\nconst e = <div>;\n"),
+        ("python", "a.py", "# c\ndef f(:\n"),
+        ("c", "a.c", "// c\nint x = ;;; (\n"),
+        ("c", "a.h", "// c\nint f( ;\n"),
+        ("cpp", "a.cpp", "// c\nclass A { int x\n"),
+        ("cpp", "a.h", "// c\nclass A { int x\n"),
+        ("shell", "a.sh", "# c\nif then fi done (\n"),
+    ];
+    for (delegate, filename, src) in cases {
+        let scan = ask(delegate, filename, src);
+        assert!(scan.parse_errors, "{delegate} {filename}");
+        assert_eq!(texts(&scan), ["c"], "{delegate} {filename}");
+    }
+    for (delegate, filename, src) in [("javascript", "a.js", "const x = 1;\n"), ("shell", "a.sh", "echo hi\n")] {
+        assert!(!ask(delegate, filename, src).parse_errors);
+    }
+}
+
+#[test]
+fn cpp_keywords_parse_as_cpp_but_not_as_c() {
+    let src = "template <typename T> class A { public: T x; };\n";
+    assert!(!ask("cpp", "a.h", src).parse_errors);
+    assert!(ask("c", "a.c", src).parse_errors);
 }
