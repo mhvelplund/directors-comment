@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `dc` is the reference CLI for "Director's Comments": tiny anchors in source comments point to markdown notes stored in
 YAML sidecars. `docs/specification.md` defines the behavior; `docs/milestones.md` slices the work (M1, the format and
-CLI, and M2, the VS Code extension, are done; CI/release, agent skill and extras follow).
+CLI, M2, the VS Code extension, and M4, the agent skill, are done; CI/release (M3) and extras follow).
 
 ## Commands
 
@@ -57,6 +57,9 @@ checked against fixtures in `cli/tests/schema.rs`.
   `schema/`, and the tests together.
 - End-to-end tests in `cli/tests/cli.rs` run the built binary inside `cli/tests/fixtures/<dir>`; the `spec` fixture
   mirrors examples from the specification. Add a fixture directory for each new scenario.
+- The agent skill lives in `.claude/skills/directors-comments/` (keep `SKILL.md` under the budget in
+  `cli/tests/skill.rs`; detail goes in `references/`). Each scenario in `docs/skill-scenarios/` has `before/`, `after/`
+  and `expect.txt`; a change to the skill or to `dc` output must keep them passing.
 - The VS Code extension runs `dc` as a subprocess and renders its JSON; rules live only in the CLI. Do not port rules
   into TypeScript.
 - Tool and runtime versions live only in `mise.toml`; CI installs from it.

@@ -1,0 +1,4 @@
+server: |
+  Builds the HTTP server.
+
+  The read timeout is 5 seconds because upstream clients retry after 10 seconds and must not see two requests in flight.

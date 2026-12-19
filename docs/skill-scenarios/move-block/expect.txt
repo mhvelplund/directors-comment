@@ -1,0 +1,6 @@
+absent src/.app.go.dc.yaml
+must-not-contain src/app.go <dc
+must-contain src/retry.go <dc retry-delay>
+must-contain src/retry.go </dc retry-delay>
+must-contain src/.retry.go.dc.yaml Quadratic backoff
+must-contain src/.retry.go.dc.yaml 2 s client timeout

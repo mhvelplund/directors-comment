@@ -21,8 +21,17 @@ Each has `id`, `kind` (`span`/`point`), `startLine`, `endLine`, `summary`, `comm
 and `comment` only if you need more. `comment`, `summary` and `source` are `null` when an anchor has no text yet.
 Check `warnings` too. Do not open sidecar files to read comments; `dc show` returns only what applies.
 
-Exit codes: 0 ok, 1 `dc lint` found errors, 2 usage error, unreadable file or unsupported language. If `dc` is not on
-PATH, say so and carry on without it. Do not guess at comments.
+Exit codes: 0 ok, 1 `dc lint` found errors, 2 usage error, unreadable file or unsupported language. Do not guess at
+comments.
+
+## Getting `dc`
+
+1. Check `command -v dc` (`Get-Command dc` on Windows). If found, use it.
+2. If not, tell the user and offer to install it. Release binaries target Linux x86-64, macOS arm64 and Windows x86-64 only;
+   if the GitHub releases of `mhvelplund/directors-comment` have one for the platform, put it on PATH. With a Rust
+   toolchain, `cargo install --git https://github.com/mhvelplund/directors-comment dc` works on any platform.
+3. On any other platform, or if the user declines, say plainly that director's comments cannot be read here, then carry
+   on without them. Never fabricate what a comment says, and never edit a sidecar to "fix" what you could not read.
 
 ## Anchor syntax
 
@@ -85,6 +94,9 @@ root: true
 2. Add the anchors around the code (span) or on the line (point).
 3. Add the entry to the sidecar, creating it if needed.
 4. Run `dc lint <file>`, then `dc show <file>:<line>` on a covered line to confirm the comment comes back.
+
+More examples (moving anchored code, adding a function, changing code inside a span): `references/examples.md`.
+Using this in an agent without skills: `references/other-agents.md`.
 
 Example: a Go function with a span and a point inside it.
 

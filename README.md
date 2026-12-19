@@ -38,6 +38,13 @@ mise run ext:package    # builds extension/directors-comment-<version>.vsix
 code --install-extension extension/directors-comment-0.1.0.vsix
 ```
 
+## Agent skill
+
+[`.claude/skills/directors-comments/`](.claude/skills/directors-comments/SKILL.md) is a Claude Code skill that teaches
+agents to read comments with `dc show`, keep anchors intact and update comments when they change code. For other agents
+see [its notes](.claude/skills/directors-comments/references/other-agents.md). Scripted scenarios for it are in
+[`docs/skill-scenarios/`](docs/skill-scenarios).
+
 ## Using `dc`
 
 ```sh
