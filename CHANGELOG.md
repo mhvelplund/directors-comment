@@ -1,3 +1,17 @@
+## v1.0.0 (2026-12-19)
+
+### BREAKING CHANGE
+
+- `dc` needs a per-language delegate (`dc-<name>`) on PATH or in `DC_DELEGATE_DIR`; the bundled grammars and the fallback table are gone.
+
+### Feat
+
+- release 1.0.0 (and fix the release test steps) (#16)
+
+### Fix
+
+- **cli**: give the skill tests their delegate directory (#17)
+
 ## v0.4.1 (2026-12-19)
 
 ### Fix
