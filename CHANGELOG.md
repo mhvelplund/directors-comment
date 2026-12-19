@@ -1,3 +1,9 @@
+## v0.3.0 (2026-12-19)
+
+### Feat
+
+- **extension**: install the agent skill with npx skills (#13)
+
 ## v0.2.2 (2026-12-19)
 
 ### Fix
