@@ -442,8 +442,12 @@ a `bad-languages` error, which also exits 2.
 (`dc show` and `dc lint`), then in each directory listed in the `DC_DELEGATE_DIR` environment variable (separated like
 `PATH`: `:`, or `;` on Windows), then on `PATH`. A relative `--delegate-dir` or `DC_DELEGATE_DIR` entry is taken
 relative to the working directory; empty and relative `PATH` entries are skipped. One `dc` run starts at most one
-process per language and sends it every file of that language. Each request, and the delegate's greeting, may take 10 seconds; `DC_DELEGATE_TIMEOUT_MS` changes
-that limit.
+process per language and sends it every file of that language. The delegate's greeting, and each request, may take 10
+seconds, or for a request one second per MiB of text if that is longer; `DC_DELEGATE_TIMEOUT_MS` changes the 10 seconds
+(a value that is not a positive number is ignored). A delegate that hangs or exits during a request fails that file
+(`delegate-failed`) and is started again for the next one, at most three times in a row; one that cannot start, greets
+badly, speaks another protocol or answers with an error or garbage fails every file of its language for the rest of the
+run.
 
 The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. A
 `missing-delegate` finding is followed by a line `install: <url>`. The JSON format prints

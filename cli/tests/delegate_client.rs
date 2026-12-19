@@ -133,8 +133,8 @@ fn bad_protocol_is_failed_and_names_both_numbers() {
     install(&tmp.0);
     let mut pool = Delegates::new(config(&tmp.0, "bad-protocol", OK_TIMEOUT, None));
     let why = failed_why(pool.scan("fake", "a.txt", "x\n"));
-    assert!(why.contains("99") && why.contains('1'), "{why}");
-    assert!(why.contains("protocol"), "{why}");
+    let expected = format!("the delegate speaks protocol 99, dc speaks protocol {}", dc_protocol::PROTOCOL);
+    assert!(why.contains(&expected), "{why}");
 }
 
 #[test]
@@ -264,4 +264,62 @@ fn exe_suffix_is_found() {
     let cfg = config(&with, "ok", OK_TIMEOUT, None);
     assert_eq!(find("fake", &cfg), Some(with.join("dc-fake.exe")));
     assert_eq!(Delegates::new(cfg).scan("fake", "a.txt", "x\n").unwrap().comments[0].text, "ok");
+}
+
+#[test]
+fn a_timeout_restarts_the_delegate_for_the_next_file() {
+    let tmp = Tmp::new("hang-once");
+    install(&tmp.0);
+    warm_up(&tmp.0);
+    let count = tmp.0.join("count.txt");
+    let mut cfg = config(&tmp.0, "hang-once", Duration::from_millis(500), Some(&count));
+    cfg.env.push(("FAKE_MARKER".into(), tmp.0.join("marker").to_string_lossy().into_owned()));
+    let mut pool = Delegates::new(cfg);
+    let why = failed_why(pool.scan("fake", "slow.txt", "x\n"));
+    assert!(why.contains("500 ms"), "{why}");
+    // The next file of the same language gets a fresh process, which answers.
+    let next = pool.scan("fake", "next.txt", "x\ny\n").expect("the language stayed failed after one timeout");
+    assert_eq!(next.first_code_col.len(), 2);
+    let pids = starts(&count);
+    assert_eq!(pids.len(), 2, "{pids:?}");
+    assert!(!alive(pids[0]), "the hung delegate {} is still running", pids[0]);
+    // And it keeps serving.
+    assert!(pool.scan("fake", "third.txt", "x\n").is_ok());
+    assert_eq!(starts(&count).len(), 2);
+}
+
+#[test]
+fn a_delegate_that_always_hangs_is_given_up_after_a_few_restarts() {
+    let tmp = Tmp::new("always-hangs");
+    install(&tmp.0);
+    warm_up(&tmp.0);
+    let count = tmp.0.join("count.txt");
+    let mut pool = Delegates::new(config(&tmp.0, "hang", Duration::from_millis(200), Some(&count)));
+    let whys: Vec<String> = (0..6).map(|i| failed_why(pool.scan("fake", &format!("f{i}.txt"), "x\n"))).collect();
+    let pids = starts(&count);
+    assert_eq!(pids.len(), 3, "{whys:?}");
+    assert!(pids.iter().all(|&p| !alive(p)), "{pids:?}");
+    assert!(whys[5].contains("not started again"), "{whys:?}");
+}
+
+#[test]
+fn start_bad_hello_protocol_and_garbage_failures_stay_failed() {
+    for mode in ["bad-hello", "bad-protocol", "garbage", "exit-early"] {
+        let tmp = Tmp::new(&format!("sticky-{mode}"));
+        install(&tmp.0);
+        let count = tmp.0.join("count.txt");
+        let mut pool = Delegates::new(config(&tmp.0, mode, OK_TIMEOUT, Some(&count)));
+        let first = failed_why(pool.scan("fake", "a.txt", "x\n"));
+        for name in ["b.txt", "c.txt"] {
+            assert_eq!(failed_why(pool.scan("fake", name, "x\n")), first, "{mode}");
+        }
+        assert_eq!(starts(&count).len(), 1, "{mode}: a failed delegate was started again");
+    }
+    // A file that is not a program cannot be started; that is not retried either.
+    let tmp = Tmp::new("sticky-not-a-program");
+    std::fs::write(tmp.0.join(format!("dc-fake{EXE}")), "not a program").unwrap();
+    let mut pool = Delegates::new(config(&tmp.0, "ok", OK_TIMEOUT, None));
+    let first = failed_why(pool.scan("fake", "a.txt", "x\n"));
+    assert!(first.contains("could not start"), "{first}");
+    assert_eq!(failed_why(pool.scan("fake", "b.txt", "x\n")), first);
 }

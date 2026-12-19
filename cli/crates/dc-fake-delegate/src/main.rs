@@ -1,7 +1,9 @@
 //! A test-only delegate whose behaviour `FAKE_MODE` picks. It is never released.
 //!
-//! Modes: `ok`, `garbage`, `hang`, `exit-early`, `error-reply`, `bad-protocol`, `count`. When `FAKE_COUNT_FILE` is
-//! set, every mode first appends its process id as one line to that file, so tests can count starts and check kills.
+//! Modes: `ok`, `garbage`, `hang`, `hang-once`, `exit-early`, `error-reply`, `bad-hello`, `bad-protocol`, `count`.
+//! When `FAKE_COUNT_FILE` is set, every mode first appends its process id as one line to that file, so tests can count
+//! starts and check kills. `hang-once` hangs like `hang` if the file `FAKE_MARKER` names does not exist yet, creating it
+//! first, and behaves like `ok` once it does.
 
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, Write};
@@ -32,6 +34,14 @@ fn serve(scan: impl FnMut(&str, &str) -> Result<Scan, String>) -> ExitCode {
     }
 }
 
+/// Says hello, then never answers.
+fn hang() -> ExitCode {
+    say(&hello_line(NAME, VERSION));
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
 fn main() -> ExitCode {
     if let Some(file) = std::env::var_os("FAKE_COUNT_FILE") {
         let mut f = OpenOptions::new().create(true).append(true).open(file).unwrap();
@@ -47,11 +57,20 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        "hang" => {
-            say(&hello_line(NAME, VERSION));
-            loop {
-                std::thread::sleep(Duration::from_secs(3600));
+        "hang-once" => {
+            let marker = std::env::var_os("FAKE_MARKER").expect("hang-once needs FAKE_MARKER");
+            if std::path::Path::new(&marker).exists() {
+                serve(ok_scan)
+            } else {
+                std::fs::write(&marker, "").unwrap();
+                hang()
             }
+        }
+        "hang" => hang(),
+        "bad-hello" => {
+            say("hello there");
+            for _ in io::stdin().lock().lines() {}
+            ExitCode::SUCCESS
         }
         "exit-early" => {
             say(&hello_line(NAME, VERSION));

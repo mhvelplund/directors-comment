@@ -11,8 +11,11 @@ use std::time::{Duration, Instant};
 
 use dc_protocol::{HelloLine, PROTOCOL, Request, Response, Scan};
 
-/// How long a request may take unless `DC_DELEGATE_TIMEOUT_MS` says otherwise.
+/// How long a request may take unless `DC_DELEGATE_TIMEOUT_MS` says otherwise. A request for a large text may take
+/// longer: see [`request_timeout`].
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many times in a row a language's delegate may hang or die mid-request and be started again for the next file.
+const MAX_RESTARTS: u32 = 3;
 /// How long a dropped pool waits for a delegate to exit after its stdin closes, before killing it.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 
@@ -20,7 +23,7 @@ const EXIT_GRACE: Duration = Duration::from_secs(2);
 pub struct DelegateConfig {
     /// Directories searched in order before `PATH`.
     pub dirs: Vec<PathBuf>,
-    /// The longest wait for the hello or for one reply.
+    /// The longest wait for the hello, and for one reply to a text of up to 10 MiB.
     pub timeout: Duration,
     /// Extra environment variables for every delegate process.
     pub env: Vec<(String, String)>,
@@ -49,7 +52,9 @@ fn from_parts(flag_dir: Option<PathBuf>, dir_list: Option<OsString>, timeout_ms:
             _ => d,
         })
         .collect();
-    let timeout = timeout_ms.and_then(|ms| ms.trim().parse().ok()).map_or(DEFAULT_TIMEOUT, Duration::from_millis);
+    // A value that is not a positive number of milliseconds (`0`, `soon`, empty) is ignored, like an unset variable.
+    let timeout =
+        timeout_ms.and_then(|ms| ms.trim().parse::<u64>().ok()).filter(|&ms| ms > 0).map_or(DEFAULT_TIMEOUT, Duration::from_millis);
     DelegateConfig { dirs, timeout, env: Vec::new() }
 }
 
@@ -79,6 +84,34 @@ fn find_in(name: &str, cfg: &DelegateConfig, path_var: Option<OsString>) -> Opti
     cfg.dirs.iter().chain(path_dirs.iter()).map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
+/// The wait for the reply to a request of `len` bytes: `base`, or one second per MiB if that is longer, so a huge file
+/// is not cut off by a limit meant for ordinary ones.
+fn request_timeout(base: Duration, len: usize) -> Duration {
+    base.max(Duration::from_millis((len as u64).saturating_mul(1000) >> 20))
+}
+
+/// Why a request got no usable reply.
+enum RequestError {
+    /// The delegate hung or went away mid-request; the next file may be read by a fresh process.
+    Lost(String),
+    /// The delegate answered, but with an error or nonsense; it is not to be trusted with other files either.
+    Broken(String),
+}
+
+/// Why [`Session::next_line`] got no line.
+enum LineError {
+    Timeout(String),
+    Closed(String),
+}
+
+impl LineError {
+    fn message(self) -> String {
+        match self {
+            LineError::Timeout(m) | LineError::Closed(m) => m,
+        }
+    }
+}
+
 /// One running delegate. Requests go to a writer thread and replies come back from a reader thread, so a large
 /// request and a large reply can be in the pipes at once and every wait is bounded by the timeout.
 struct Session {
@@ -87,6 +120,8 @@ struct Session {
     replies: Receiver<String>,
     threads: Vec<JoinHandle<()>>,
     next_id: u64,
+    /// Replies received so far. A delegate that dies before its first reply is broken, not unlucky.
+    served: u64,
 }
 
 impl Session {
@@ -112,7 +147,8 @@ impl Session {
                 }
             }
         });
-        let mut session = Session { child, requests: Some(req_tx), replies: reply_rx, threads: vec![writer, reader], next_id: 1 };
+        let mut session =
+            Session { child, requests: Some(req_tx), replies: reply_rx, threads: vec![writer, reader], next_id: 1, served: 0 };
         match session.hello(cfg.timeout) {
             Ok(()) => Ok(session),
             Err(why) => {
@@ -123,7 +159,7 @@ impl Session {
     }
 
     fn hello(&mut self, timeout: Duration) -> Result<(), String> {
-        let line = self.next_line(timeout, "hello")?;
+        let line = self.next_line(timeout, "hello").map_err(LineError::message)?;
         let hello = serde_json::from_str::<HelloLine>(&line).map_err(|e| format!("bad hello {line:?}: {e}"))?.hello;
         if hello.protocol != PROTOCOL {
             return Err(format!("the delegate speaks protocol {}, dc speaks protocol {PROTOCOL}", hello.protocol));
@@ -132,20 +168,20 @@ impl Session {
     }
 
     /// The next non-blank line from the delegate, waiting at most `timeout`.
-    fn next_line(&mut self, timeout: Duration, what: &str) -> Result<String, String> {
+    fn next_line(&mut self, timeout: Duration, what: &str) -> Result<String, LineError> {
         let deadline = Instant::now() + timeout;
         loop {
             match self.replies.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(line) if line.trim().is_empty() => continue,
                 Ok(line) => return Ok(line),
                 Err(RecvTimeoutError::Timeout) => {
-                    return Err(format!("no {what} within {} ms", timeout.as_millis()));
+                    return Err(LineError::Timeout(format!("no {what} within {} ms", timeout.as_millis())));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(match self.exit_status() {
+                    return Err(LineError::Closed(match self.exit_status() {
                         Some(status) => format!("the delegate exited ({status}) before its {what}"),
                         None => format!("the delegate closed its output before its {what}"),
-                    });
+                    }));
                 }
             }
         }
@@ -163,7 +199,7 @@ impl Session {
         }
     }
 
-    fn scan(&mut self, filename: &str, text: &str, timeout: Duration) -> Result<Scan, String> {
+    fn scan(&mut self, filename: &str, text: &str, timeout: Duration) -> Result<Scan, RequestError> {
         let id = self.next_id;
         self.next_id += 1;
         let req = Request { id, filename: filename.into(), text: text.into() };
@@ -172,15 +208,23 @@ impl Session {
         if let Some(tx) = &self.requests {
             let _ = tx.send(line);
         }
-        let line = self.next_line(timeout, "reply")?;
-        match serde_json::from_str::<Response>(&line) {
+        // A broken pipe while writing also ends here: the writer stops, and the reader sees the output close.
+        let line = match self.next_line(timeout, "reply") {
+            Ok(line) => line,
+            Err(LineError::Timeout(why)) => return Err(RequestError::Lost(why)),
+            Err(LineError::Closed(why)) if self.served > 0 => return Err(RequestError::Lost(why)),
+            Err(LineError::Closed(why)) => return Err(RequestError::Broken(why)),
+        };
+        let result = match serde_json::from_str::<Response>(&line) {
             Ok(Response::Scan { id: got, scan }) if got == id => Ok(scan),
             Ok(Response::Error { id: got, error }) if got == id => Err(format!("the delegate reported: {error}")),
             Ok(Response::Scan { id: got, .. } | Response::Error { id: got, .. }) => {
                 Err(format!("expected a reply to request {id}, got one to {got}"))
             }
             Err(e) => Err(format!("bad reply {:?}: {e}", truncate(&line))),
-        }
+        };
+        self.served += 1;
+        result.map_err(RequestError::Broken)
     }
 
     fn kill(&mut self) {
@@ -234,16 +278,20 @@ enum Slot {
     Failed(String),
 }
 
-/// A pool of delegate sessions: at most one process per language for the lifetime of the value. A language whose
-/// delegate failed stays failed and is not started again.
+/// A pool of delegate sessions: at most one live process per language at a time. A delegate that could not start,
+/// greeted badly or answered with an error or nonsense stays failed and is not started again. One that hung or died
+/// mid-request is killed, and the next file of its language starts a fresh process, up to [`MAX_RESTARTS`] times in a
+/// row without a good reply in between.
 pub struct Delegates {
     cfg: DelegateConfig,
     slots: HashMap<String, Slot>,
+    /// Per language, the requests lost in a row since its last good reply.
+    lost: HashMap<String, u32>,
 }
 
 impl Delegates {
     pub fn new(cfg: DelegateConfig) -> Delegates {
-        Delegates { cfg, slots: HashMap::new() }
+        Delegates { cfg, slots: HashMap::new(), lost: HashMap::new() }
     }
 
     pub fn scan(&mut self, language: &str, filename: &str, text: &str) -> Result<Scan, DelegateError> {
@@ -263,15 +311,40 @@ impl Delegates {
         let result = match slot {
             Slot::Missing => return Err(DelegateError::Missing { language: language.to_string() }),
             Slot::Failed(why) => return Err(DelegateError::Failed { language: language.to_string(), why: why.clone() }),
-            Slot::Live(session) => session.scan(filename, text, self.cfg.timeout),
+            Slot::Live(session) => session.scan(filename, text, request_timeout(self.cfg.timeout, text.len())),
         };
-        result.map_err(|why| {
-            let why = format!("dc-{language}: {why}");
-            if let Slot::Live(mut session) = std::mem::replace(slot, Slot::Failed(why.clone())) {
-                session.kill();
+        let failed = |why: String| DelegateError::Failed { language: language.to_string(), why };
+        match result {
+            Ok(scan) => {
+                self.lost.remove(language);
+                Ok(scan)
             }
-            DelegateError::Failed { language: language.to_string(), why }
-        })
+            Err(RequestError::Broken(why)) => {
+                let why = format!("dc-{language}: {why}");
+                if let Slot::Live(mut session) = std::mem::replace(slot, Slot::Failed(why.clone())) {
+                    session.kill();
+                }
+                Err(failed(why))
+            }
+            Err(RequestError::Lost(why)) => {
+                let lost = self.lost.entry(language.to_string()).or_insert(0);
+                *lost += 1;
+                let why = if *lost >= MAX_RESTARTS {
+                    let why = format!("dc-{language}: {why}; it hung or exited {lost} times in a row, so it is not started again");
+                    if let Slot::Live(mut session) = std::mem::replace(slot, Slot::Failed(why.clone())) {
+                        session.kill();
+                    }
+                    why
+                } else {
+                    // Only this file failed: the next one gets a fresh process.
+                    if let Some(Slot::Live(mut session)) = self.slots.remove(language) {
+                        session.kill();
+                    }
+                    format!("dc-{language}: {why}")
+                };
+                Err(failed(why))
+            }
+        }
     }
 }
 
@@ -337,6 +410,23 @@ mod tests {
             let cfg = DelegateConfig { dirs: vec![PathBuf::from(".")], timeout: DEFAULT_TIMEOUT, env: vec![] };
             assert_eq!(find_in(bad, &cfg, None), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_zero_or_unreadable_timeout_means_the_default() {
+        for bad in ["0", " 0 ", "-5", "soon", ""] {
+            assert_eq!(from_parts(None, None, Some(bad.into())).timeout, DEFAULT_TIMEOUT, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_request_timeout_grows_with_the_text() {
+        const MIB: usize = 1 << 20;
+        assert_eq!(request_timeout(DEFAULT_TIMEOUT, 100), DEFAULT_TIMEOUT);
+        assert_eq!(request_timeout(DEFAULT_TIMEOUT, 5 * MIB), DEFAULT_TIMEOUT);
+        assert_eq!(request_timeout(DEFAULT_TIMEOUT, 16 * MIB), Duration::from_secs(16));
+        assert_eq!(request_timeout(Duration::from_millis(300), 3 * MIB), Duration::from_secs(3));
+        assert_eq!(request_timeout(Duration::from_millis(300), 0), Duration::from_millis(300));
     }
 
     #[test]
