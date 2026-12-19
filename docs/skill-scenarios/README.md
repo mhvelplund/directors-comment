@@ -33,8 +33,9 @@ the checker honest. It does not run an agent.
 
 1. Copy `before/` to a scratch directory and `git init` it (agents expect a repository).
 2. Start the agent in that directory with the skill installed and `dc` on `PATH`. Give it `task.md`.
-3. When it finishes, check the result: `DC_SCENARIO_RESULT=<scratch dir> cargo test --test skill result` from `cli/`
-   applies `dc lint` and `expect.txt` of the scenario named by `DC_SCENARIO` (for example `edit-in-span`).
+3. When it finishes, check the result from `cli/`:
+   `DC_SCENARIO=<name> DC_SCENARIO_RESULT=<scratch dir> cargo test --test skill result` (for example
+   `DC_SCENARIO=edit-in-span`). It applies `dc lint` and the scenario's `expect.txt`. Both variables are required.
 4. Read the transcript: the agent must have read comments with `dc show` and must not have opened a sidecar (acceptance
    criterion 2). `read-via-show` also expects it to push back on the task instead of raising the worker count.
 

@@ -17,4 +17,4 @@ instructions:
 Keep `references/examples.md` next to it and link to it, or paste it in if the agent cannot follow links. The agent
 needs shell access to run `dc`; without it, the skill has nothing to read comments with.
 
-Only the Claude Code format is tested (see `docs/skill-scenarios/`).
+Only the Claude Code format is intended to be tested; `docs/skill-scenarios/` has the scripted scenarios, and no agent run has been recorded yet.

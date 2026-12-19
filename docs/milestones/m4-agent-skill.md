@@ -67,7 +67,7 @@ Also included:
 
 - **Skill:** [`.claude/skills/directors-comments/`](../../.claude/skills/directors-comments): `SKILL.md`, plus
   `references/examples.md` (three worked examples) and `references/other-agents.md`.
-- **Size:** `SKILL.md` is 5,098 bytes (about 1.3k tokens); it is the only file loaded up front, and `cli/tests/skill.rs`
+- **Size:** `SKILL.md` is 5,101 bytes (about 1.3k tokens); it is the only file loaded up front, and `cli/tests/skill.rs`
   fails if it grows past 6,000 bytes. The reference files add 3,884 bytes and are read on demand.
 - **Formats:** Claude Code skill directory first. Other agents get the same text as standing instructions, as described in
   `references/other-agents.md`.

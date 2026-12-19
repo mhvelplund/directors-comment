@@ -27,9 +27,9 @@ comments.
 ## Getting `dc`
 
 1. Check `command -v dc` (`Get-Command dc` on Windows). If found, use it.
-2. If not, tell the user and offer to install it. Binaries exist for Linux x86-64, macOS arm64 and Windows x86-64 only;
-   download the one for the platform from the GitHub releases of `mhvelplund/directors-comment` and put it on PATH.
-   With a Rust toolchain, `cargo install --git https://github.com/mhvelplund/directors-comment dc` also works.
+2. If not, tell the user and offer to install it. Release binaries target Linux x86-64, macOS arm64 and Windows x86-64 only;
+   if the GitHub releases of `mhvelplund/directors-comment` have one for the platform, put it on PATH. With a Rust
+   toolchain, `cargo install --git https://github.com/mhvelplund/directors-comment dc` works on any platform.
 3. On any other platform, or if the user declines, say plainly that director's comments cannot be read here, then carry
    on without them. Never fabricate what a comment says, and never edit a sidecar to "fix" what you could not read.
 

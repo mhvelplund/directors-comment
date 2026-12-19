@@ -112,8 +112,10 @@ fn checker_rejects_a_broken_end_state() {
 /// Checks an agent's result: `DC_SCENARIO=<name> DC_SCENARIO_RESULT=<dir>`. Does nothing when they are not set.
 #[test]
 fn result() {
-    let (Ok(name), Ok(result)) = (std::env::var("DC_SCENARIO"), std::env::var("DC_SCENARIO_RESULT")) else {
-        return;
+    let (name, result) = match (std::env::var("DC_SCENARIO"), std::env::var("DC_SCENARIO_RESULT")) {
+        (Ok(name), Ok(result)) => (name, result),
+        (Err(_), Err(_)) => return,
+        _ => panic!("set both DC_SCENARIO and DC_SCENARIO_RESULT, or neither"),
     };
     let result = PathBuf::from(result);
     let problems = lint_problems(&result);
