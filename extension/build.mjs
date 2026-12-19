@@ -1,9 +1,11 @@
-// Bundles src/extension.ts into out/extension.js and copies the sidecar JSON Schemas next to the manifest.
+// Bundles src/extension.ts into out/extension.cjs and copies the sidecar JSON Schemas and the repository LICENSE next to
+// the manifest (vsce looks for the license there; the root file stays the only tracked copy).
 import { build } from "esbuild";
-import { cpSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync } from "node:fs";
 
 mkdirSync("schema", { recursive: true });
 cpSync("../schema", "schema", { recursive: true });
+copyFileSync("../LICENSE", "LICENSE");
 
 await build({
   entryPoints: ["src/extension.ts"],

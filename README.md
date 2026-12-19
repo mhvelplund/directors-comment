@@ -3,10 +3,26 @@ Keep rich code commentary out of your source: tiny anchors in comments point to 
 
 See [the specification](docs/specification.md) and the [milestones](docs/milestones.md).
 
-## Installing
+## Trying it out
 
-Each release has `dc` binaries for Linux x86-64 (static), macOS Apple Silicon and Windows x86-64, and a VSIX per platform
-that bundles `dc`. To fetch the right binary, verified against its checksum:
+Everything is prebuilt on the [releases page](https://github.com/mhvelplund/directors-comment/releases/latest); you need
+no toolchain. Each release has:
+
+| Asset | For |
+|---|---|
+| `directors-comment-<platform>-<version>.vsix` | VS Code extension with `dc` bundled; platforms `linux-x64`, `darwin-arm64`, `win32-x64` |
+| `dc-x86_64-unknown-linux-musl`, `dc-aarch64-apple-darwin`, `dc-x86_64-pc-windows-msvc.exe` | the `dc` CLI alone |
+| `SHA256SUMS` | checksums of the binaries |
+
+**VS Code:** download the VSIX for your platform, then install it with
+
+```sh
+code --install-extension directors-comment-<platform>-<version>.vsix
+```
+
+(or *Extensions: Install from VSIX...* in the command palette). Nothing else is needed.
+
+**CLI:** to fetch the right binary, verified against its checksum:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh
@@ -15,12 +31,12 @@ curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/s
 On Windows use [`scripts/install.ps1`](scripts/install.ps1). See [`docs/releasing.md`](docs/releasing.md) for releases,
 versioning and the macOS quarantine note.
 
-## Building
+## Building from source
 
 All tools are pinned in [`mise.toml`](mise.toml), using [mise](https://mise.jdx.dev). On a fresh clone:
 
 ```sh
-mise install        # Rust toolchain
+mise install        # Rust toolchain, Node and the other pinned tools
 mise run check      # formatting, clippy and all tests
 mise run build      # debug build of cli/target/debug/dc
 ```
@@ -44,11 +60,15 @@ registers them itself. To use them without it, with the YAML extension, add to y
 cursor, hovers, diagnostics (also for unsaved edits), *Go to Comment* and *Insert Anchor* commands, and the sidecar
 schemas. It uses the `dc` bundled in the release VSIX, or `dc` from the `dc.path` setting or `PATH`.
 
+To build and install it yourself, you need the pinned tools (`mise install`):
+
 ```sh
-mise run ext:test       # unit tests; also runs against cli/target/debug/dc if built (mise run build)
-mise run ext:package    # builds extension/directors-comment-<version>.vsix
-code --install-extension extension/directors-comment-0.1.0.vsix
+mise run ext:test       # builds dc first, then runs the extension tests against it
+mise run ext:package    # builds extension/directors-comment-<version>.vsix, without a bundled dc
+code --install-extension extension/directors-comment-<version>.vsix
 ```
+
+A VSIX built this way needs `dc` on `PATH` (`mise run build` puts it there) or in the `dc.path` setting.
 
 ## Agent skill
 

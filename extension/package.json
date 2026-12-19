@@ -6,6 +6,7 @@
   "dcVersion": "0.2.1",
   "publisher": "mhvelplund",
   "license": "MIT",
+  "icon": "media/icon.png",
   "private": true,
   "type": "module",
   "engines": { "vscode": "^1.90.0" },

@@ -57,9 +57,9 @@ depends = ["ext:install"]
 run = "npm run typecheck"
 
 [tasks."ext:test"]
-description = "Test the VS Code extension (uses cli/target/debug/dc when built, for the real-binary tests)"
+description = "Test the VS Code extension, including against a freshly built cli/target/debug/dc"
 dir = "extension"
-depends = ["ext:install"]
+depends = ["build", "ext:install"]
 run = "npm test"
 
 [tasks."ext:build"]
