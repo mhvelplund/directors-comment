@@ -257,6 +257,10 @@
     Prepares the text and language, then sends the file to the delegate pool in the context, which
     keeps one process per language for the whole command. A missing or failed delegate is an error,
     never an empty scan, so a file is never mistaken for one without comments.
+
+    The language is the `lang` argument, else the one `--lang` or `--language-id` forced in the
+    context, else detected from the file name in the registry of the file's directory: the
+    embedded one with that project's `.dc-languages.yaml` layered over it.
   "2e7c4b90-6f1d-4a38-b5e2-0d9a8c3f1b67": |
     Strips a UTF-8 byte order mark and chooses the language.
 

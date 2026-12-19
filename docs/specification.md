@@ -404,6 +404,22 @@ decides the language and where sidecars are looked up, and sidecars are read fro
 `--stdin-filename` replaces the paths, so it cannot be combined with them, and it checks only that one source file. The
 stdin text must be UTF-8 for `dc show`, and `dc lint` reports it as `not-utf8` otherwise.
 
+#### Choosing the language and the delegates
+
+`dc show` and `dc lint --stdin-filename` take `--lang <name>` and `--language-id <id>`; they cannot be combined with `dc lint`
+paths (a usage error). `--lang` names a registry language and reads the file with that language's delegate whatever the
+file is called; an unknown name is a usage error that lists the known ones. `--language-id` is an editor's language id
+(`cpp`, `shellscript`, ...); an id the registry does not know is ignored, so the file name decides. `--lang` wins over
+`--language-id`, and both win over the file name. Without them the language comes from the file name, then the shebang.
+
+A file named `.dc-languages.yaml` in a source file's directory or a parent applies to it, like the registry embedded in
+`dc`: the nearest one wins, and a directory containing `.git` ends the search. Its top-level keys add languages or
+replace same-named ones, and `prefer: {.h: c}` settles an ending that several languages claim. An ending that several
+languages claim without a usable `prefer` is unsupported, never guessed. A malformed override file is an error that
+names it: `dc show` exits 2, and `dc lint` reports a `bad-languages` error, which also exits 2.
+
+`--delegate-dir <dir>` (`dc show` and `dc lint`) searches `<dir>` for delegates before `DC_DELEGATE_DIR` and `PATH`.
+
 The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. The
 JSON format prints `{"schemaVersion": 1, "diagnostics": [...], "summary": {"errors": n, "warnings": n}}`, where each
 diagnostic has `file`, `line`, `column`, `severity`, `code` and `message`.
@@ -412,7 +428,7 @@ diagnostic has `file`, `line`, `column`, `severity`, `code` and `message`.
 |-----------|-------------------------------------------------------------------------------|
 | 0         | Success. For `dc lint`: no errors (warnings do not count).                    |
 | 1         | `dc lint` found errors.                                                       |
-| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) no language handles it, or its language delegate is missing (`missing-delegate`) or failed (`delegate-failed`). `dc lint` still reports its other findings before exiting. For a delegate problem `dc show` also prints `{"schemaVersion": 1, "error": {"code", "message", "delegate"}}` on stdout, where `delegate` (missing delegates only) has `name`, `language`, `version`, `asset` and `url`; a `dc lint` diagnostic carries the same `delegate` object. |
+| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) no language handles it, or its `.dc-languages.yaml` is malformed (`bad-languages`), or its language delegate is missing (`missing-delegate`) or failed (`delegate-failed`). `dc lint` still reports its other findings before exiting. For a delegate problem `dc show` also prints `{"schemaVersion": 1, "error": {"code", "message", "delegate"}}` on stdout, where `delegate` (missing delegates only) has `name`, `language`, `version`, `asset` and `url`; a `dc lint` diagnostic carries the same `delegate` object. |
 
 #### Reference implementation: build and size
 

@@ -6,20 +6,69 @@
 use crate::delegate::{DelegateConfig, DelegateError, Delegates};
 use crate::registry::{Detect, Registry};
 use serde::Serialize;
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 pub use dc_protocol::{Comment, Scan};
 
 /// Everything a scan needs, made once per command so each language starts one delegate process.
 pub struct Ctx {
+    /// The embedded registry; a project override is layered over it per directory.
     pub registry: Registry,
     pub delegates: Delegates,
+    /// `--lang`: the language to use for every file, a registry name.
+    pub lang: Option<String>,
+    /// `--language-id`: an editor's language id, used when it names a registry language and `lang` is not set.
+    pub language_id: Option<String>,
+    /// The registry for files in a directory, so a big tree reads each override file once.
+    layered: HashMap<PathBuf, Result<Registry, String>>,
 }
 
 impl Ctx {
     /// The embedded registry and the delegate directories from the environment.
     pub fn from_env() -> Ctx {
-        Ctx { registry: Registry::embedded(), delegates: Delegates::new(DelegateConfig::from_env(None)) }
+        Ctx::new(None)
+    }
+
+    /// Like [`Ctx::from_env`], with `--delegate-dir` searched before the environment.
+    pub fn new(delegate_dir: Option<PathBuf>) -> Ctx {
+        Ctx {
+            registry: Registry::embedded(),
+            delegates: Delegates::new(DelegateConfig::from_env(delegate_dir)),
+            lang: None,
+            language_id: None,
+            layered: HashMap::new(),
+        }
+    }
+
+    /// The registry for files in `dir`: the embedded one with the project's `.dc-languages.yaml` layered over it.
+    /// The error names a malformed override file.
+    pub fn registry_for(&mut self, dir: &Path) -> Result<&Registry, String> {
+        if !self.layered.contains_key(dir) {
+            let layered = crate::registry::load_override(dir).map(|over| match over {
+                Some(over) => self.registry.layered(over),
+                None => self.registry.clone(),
+            });
+            self.layered.insert(dir.to_path_buf(), layered);
+        }
+        self.layered[dir].as_ref().map_err(Clone::clone)
+    }
+
+    /// The language `--lang` or `--language-id` forces for a file, if any. An id the registry does not know forces
+    /// nothing, so the file name decides.
+    pub fn forced_language(&mut self, path: &Path) -> Result<Option<String>, ScanError> {
+        let (lang, id) = (self.lang.clone(), self.language_id.clone());
+        let registry = self.registry_for(path.parent().unwrap_or(Path::new("."))).map_err(ScanError::BadOverride)?;
+        Ok(lang.or_else(|| id.and_then(|id| registry.by_language_id(&id))))
+    }
+
+    /// The language for a file: a forced one, else from the file name and first line (read only for names without a `.`).
+    pub fn language_of(&mut self, path: &Path, first_line: impl FnOnce() -> Option<String>) -> Result<String, ScanError> {
+        if let Some(l) = self.forced_language(path)? {
+            return Ok(l);
+        }
+        let registry = self.registry_for(path.parent().unwrap_or(Path::new("."))).map_err(ScanError::BadOverride)?;
+        language(registry, path, first_line)
     }
 }
 
@@ -30,6 +79,8 @@ pub enum ScanError {
     /// Several languages claim the ending and no preference settles it.
     Ambiguous(Vec<String>),
     Delegate(DelegateError),
+    /// The project's `.dc-languages.yaml` could not be read or parsed; the text names the file.
+    BadOverride(String),
 }
 
 /// What a user needs to install a missing delegate.
@@ -77,6 +128,7 @@ impl ScanError {
                 );
                 ("missing-delegate", message, Some(info))
             }
+            ScanError::BadOverride(why) => ("bad-languages", format!("invalid language override: {why}"), None),
             ScanError::Delegate(DelegateError::Failed { why, .. }) => ("delegate-failed", format!("delegate failed: {why}"), None),
         }
     }
@@ -97,7 +149,12 @@ pub fn language(registry: &Registry, path: &Path, first_line: impl FnOnce() -> O
 
 // <dc 9d10d576-1bfc-4693-bbfd-4d66c5cc2547>
 pub fn scan(ctx: &mut Ctx, path: &Path, src: &str, lang: Option<&str>) -> Result<Scan, ScanError> {
-    let (language, src) = prepare(&ctx.registry, path, src, lang)?;
+    let lang = match lang {
+        Some(l) => Some(l.to_string()),
+        None => ctx.forced_language(path)?,
+    };
+    let registry = ctx.registry_for(path.parent().unwrap_or(Path::new("."))).map_err(ScanError::BadOverride)?;
+    let (language, src) = prepare(registry, path, src, lang.as_deref())?;
     ctx.delegates.scan(&language, &crate::util::display(path), src).map_err(ScanError::Delegate)
 }
 // </dc 9d10d576-1bfc-4693-bbfd-4d66c5cc2547>
@@ -123,7 +180,7 @@ pub(crate) fn test_ctx() -> Ctx {
     let exe = std::env::current_exe().unwrap();
     let dir = exe.parent().and_then(Path::parent).unwrap().to_path_buf();
     let cfg = DelegateConfig { dirs: vec![dir], ..DelegateConfig::from_env(None) };
-    Ctx { registry: Registry::embedded(), delegates: Delegates::new(cfg) }
+    Ctx { delegates: Delegates::new(cfg), ..Ctx::new(None) }
 }
 
 /// Scans with [`test_ctx`], failing loudly when the delegate was not built.

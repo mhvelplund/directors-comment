@@ -131,9 +131,19 @@ impl Linter<'_> {
     fn source(&mut self, path: &Path, explicit: bool, buffer: Option<Vec<u8>>) {
         // Do not read files no delegate handles (binaries, large assets) just to ignore them. Only a name without a
         // `.` costs a look at its first line, for the shebang rule.
-        if !explicit && scan::language(&self.ctx.registry, path, || first_line(path)).is_err() {
-            self.ids.insert(path.to_path_buf(), None);
-            return;
+        if !explicit {
+            match self.ctx.language_of(path, || first_line(path)) {
+                Ok(_) => {}
+                Err(ScanError::Unsupported | ScanError::Ambiguous(_)) => {
+                    self.ids.insert(path.to_path_buf(), None);
+                    return;
+                }
+                // A broken override file is an error even for a file we would otherwise skip.
+                Err(e) => {
+                    self.ids.insert(path.to_path_buf(), None);
+                    return self.scan_failed(path, explicit, e);
+                }
+            }
         }
         let read = match buffer {
             Some(b) => Ok(b),
@@ -240,7 +250,7 @@ impl Linter<'_> {
                 Ok(src) => match scan::scan(self.ctx, path, &src, None) {
                     Ok(scan) => Some(doc::analyze(&scan).ids),
                     // The sidecar's entries cannot be checked; say why instead of passing them.
-                    Err(e @ ScanError::Delegate(_)) => {
+                    Err(e @ (ScanError::Delegate(_) | ScanError::BadOverride(_))) => {
                         self.scan_failed(path, false, e);
                         None
                     }
@@ -381,12 +391,12 @@ pub fn render_json(findings: &[Finding]) -> String {
 
 /// Finding codes that mean the check itself could not be done, as opposed
 /// to a problem found in the files.
-const OPERATIONAL: [&str; 4] = ["unreadable", "not-utf8", "missing-delegate", "delegate-failed"];
+const OPERATIONAL: [&str; 5] = ["unreadable", "not-utf8", "missing-delegate", "delegate-failed", "bad-languages"];
 
 // <dc eeeb62ea-037c-49f2-b9af-7743be4b6f92>
 /// 0 when there are no errors, 1 when errors were found, and 2 when a
-/// file could not be checked at all (unreadable, not UTF-8, or its delegate
-/// is missing or failed).
+/// file could not be checked at all (unreadable, not UTF-8, its delegate
+/// is missing or failed, or the project's language override is invalid).
 pub fn exit_code(findings: &[Finding]) -> u8 {
     if findings.iter().any(|f| OPERATIONAL.contains(&f.code)) { 2 } else { u8::from(counts(findings).0 > 0) }
 }

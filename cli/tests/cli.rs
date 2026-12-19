@@ -570,3 +570,178 @@ fn lint_of_only_a_sidecar_with_a_crashing_delegate_is_delegate_failed() {
         v["diagnostics"].as_array().unwrap().iter().map(|d| (d["file"].as_str().unwrap(), d["code"].as_str().unwrap())).collect();
     assert_eq!(codes, vec![("a.rs", "delegate-failed")], "{out}");
 }
+
+/// Copies the fake delegate into `dir` as `dc-<name>`.
+fn fake_delegate(dir: &Path, name: &str) {
+    let fake = bin_dir().join(format!("dc-fake-delegate{EXE}"));
+    assert!(fake.exists(), "{} is missing: run `cargo build --workspace` first", fake.display());
+    std::fs::copy(fake, dir.join(format!("dc-{name}{EXE}"))).unwrap();
+}
+
+/// A directory holding `files`, each as (name, text).
+fn project(tag: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = tmp(tag);
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    dir
+}
+
+const RUST_TEXT: &str = "// <dc a/>\nfn f() {}\n";
+
+#[test]
+fn lang_flag_forces_the_delegate() {
+    let dir = project("lang-flag", &[("x.txt", RUST_TEXT)]);
+    let (code, out, err) = output(dc_cmd().args(["show", "--lang", "rust", "x.txt:2"]).current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(ids(&serde_json::from_str(&out).unwrap()), vec!["a"]);
+    let (code, out, _) = output(dc_cmd().args(["show", "x.txt:2"]).current_dir(&dir));
+    assert_eq!(code, 2, "without --lang a .txt file is unsupported: {out}");
+}
+
+#[test]
+fn lang_flag_applies_to_lint_of_stdin() {
+    let dir = project("lang-stdin", &[]);
+    let args = ["lint", "--format", "json", "--stdin-filename", "x.txt"];
+    let (code, out, err) = {
+        use std::io::Write;
+        let mut child = dc_cmd()
+            .args(args)
+            .args(["--lang", "rust"])
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"// <dc a\nfn f() {}\n").unwrap();
+        let o = child.wait_with_output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    assert_eq!(code, 1, "the buffer has a syntax error that only a scan can find: {out}{err}");
+}
+
+#[test]
+fn unknown_lang_is_a_usage_error_listing_names() {
+    let dir = project("unknown-lang", &[("x.txt", RUST_TEXT)]);
+    let (code, _, err) = output(dc_cmd().args(["show", "--lang", "klingon", "x.txt:2"]).current_dir(&dir));
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("klingon"), "{err}");
+    for name in ["go", "rust", "typescript", "javascript", "python", "c", "cpp", "shell", "markdown"] {
+        assert!(err.contains(name), "{name} missing from {err}");
+    }
+}
+
+#[test]
+fn lang_with_paths_is_a_usage_error() {
+    let dir = project("lang-paths", &[("x.rs", RUST_TEXT)]);
+    let (code, _, err) = output(dc_cmd().args(["lint", "--lang", "rust", "x.rs"]).current_dir(&dir));
+    assert_eq!(code, 2);
+    assert!(err.contains("--lang cannot be combined with paths"), "{err}");
+    let (code, _, err) = output(dc_cmd().args(["lint", "--language-id", "rust", "x.rs"]).current_dir(&dir));
+    assert_eq!(code, 2);
+    assert!(err.contains("--language-id cannot be combined with paths"), "{err}");
+}
+
+#[test]
+fn language_id_cpp_for_h() {
+    // Only a `dc-cpp` exists, and the file name says nothing: the id alone must pick it.
+    let delegates = tmp("id-cpp-delegates");
+    fake_delegate(&delegates, "cpp");
+    let dir = project("id-cpp", &[("a.txt", "int x;\n")]);
+    let (code, out, err) = output(dc_without_delegates(&delegates).args(["show", "--language-id", "cpp", "a.txt:1"]).current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+    // And a `.h` file with the id `c` goes to the C delegate, not the preferred C++ one.
+    let delegates = tmp("id-c-delegates");
+    fake_delegate(&delegates, "c");
+    std::fs::write(dir.join("a.h"), "int x;\n").unwrap();
+    let (code, out, err) = output(dc_without_delegates(&delegates).args(["show", "--language-id", "c", "a.h:1"]).current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn language_id_unknown_falls_back_to_ending() {
+    let dir = project("id-unknown", &[("x.rs", RUST_TEXT)]);
+    let (code, out, err) = output(dc_cmd().args(["show", "--language-id", "plaintext", "x.rs:2"]).current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(ids(&serde_json::from_str(&out).unwrap()), vec!["a"]);
+}
+
+#[test]
+fn lang_wins_over_language_id() {
+    let dir = project("lang-over-id", &[("x.txt", RUST_TEXT)]);
+    let args = ["show", "--language-id", "python", "--lang", "rust", "x.txt:2"];
+    let (code, out, err) = output(dc_cmd().args(args).current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn override_file_moves_h_to_c() {
+    let dir = project("override-h", &[("a.h", "int x;\n"), (".dc-languages.yaml", "prefer:\n  .h: c\n")]);
+    let delegates = tmp("override-h-delegates");
+    fake_delegate(&delegates, "c");
+    let (code, out, err) = output(dc_without_delegates(&delegates).args(["show", "a.h:1"]).current_dir(&dir));
+    assert_eq!(code, 0, "only dc-c is installed, so the override must have chosen c: {out}{err}");
+    // Without the override the same setup wants dc-cpp.
+    std::fs::remove_file(dir.join(".dc-languages.yaml")).unwrap();
+    let (code, out, _) = output(dc_without_delegates(&delegates).args(["show", "a.h:1"]).current_dir(&dir));
+    assert_eq!(code, 2);
+    assert!(out.contains("dc-cpp"), "{out}");
+}
+
+#[test]
+fn override_file_applies_to_the_whole_tree_below_it() {
+    let root = project("override-tree", &[(".dc-languages.yaml", "prefer:\n  .h: c\n")]);
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/a.h"), "int x;\n").unwrap();
+    std::fs::write(root.join("b.h"), "int y;\n").unwrap();
+    let delegates = tmp("override-tree-delegates");
+    fake_delegate(&delegates, "c");
+    let (code, out, err) = output(dc_without_delegates(&delegates).args(["lint"]).current_dir(&root));
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn delegate_dir_flag_beats_env() {
+    let dir = project("flag-dir", &[("a.rs", RUST_TEXT)]);
+    let broken = tmp("flag-dir-broken");
+    fake_delegate(&broken, "rust");
+    let mut env_only = dc_cmd();
+    env_only.env("DC_DELEGATE_DIR", &broken).env("FAKE_MODE", "error-reply");
+    let (code, out, _) = output(env_only.args(["show", "a.rs:2"]).current_dir(&dir));
+    assert_eq!(code, 2, "the broken delegate must be found through the environment: {out}");
+    let mut with_flag = dc_cmd();
+    with_flag.env("DC_DELEGATE_DIR", &broken).env("FAKE_MODE", "error-reply");
+    let (code, out, err) = output(with_flag.arg("show").arg("--delegate-dir").arg(bin_dir()).arg("a.rs:2").current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+    let mut lint = dc_cmd();
+    lint.env("DC_DELEGATE_DIR", &broken).env("FAKE_MODE", "error-reply");
+    let (code, out, err) = output(lint.arg("lint").arg("--delegate-dir").arg(bin_dir()).arg("a.rs").current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn ambiguous_ending_without_prefer_is_unsupported_not_guessed() {
+    // A preference for a language that does not claim `.h` settles nothing.
+    let dir = project("ambiguous", &[("a.h", "int x;\n"), (".dc-languages.yaml", "prefer:\n  .h: python\n")]);
+    let (code, out, err) = output(dc_without_delegates(&tmp("ambiguous-delegates")).args(["show", "a.h:1"]).current_dir(&dir));
+    assert_eq!(code, 2, "{out}");
+    assert!(err.contains("unsupported file type") && err.contains("c, cpp"), "{err}");
+    assert!(!out.contains("missing-delegate"), "no delegate may be looked for: {out}");
+    let (code, out, err) =
+        output(dc_without_delegates(&tmp("ambiguous-delegates2")).args(["lint", "--format", "json", "a.h"]).current_dir(&dir));
+    assert_eq!(code, 0, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["diagnostics"][0]["code"], "unsupported", "{out}");
+}
+
+#[test]
+fn malformed_override_file_is_an_error_naming_the_file() {
+    let dir = project("bad-override", &[("a.rs", RUST_TEXT), (".dc-languages.yaml", "rust: [not, a, mapping\n")]);
+    let (code, out, err) = output(dc_cmd().args(["show", "a.rs:2"]).current_dir(&dir));
+    assert_eq!(code, 2, "{out}");
+    assert!(err.contains(".dc-languages.yaml"), "{err}");
+    let (code, out, err) = output(dc_cmd().args(["lint", "--format", "json"]).current_dir(&dir));
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(out.contains(".dc-languages.yaml"), "{out}");
+}
