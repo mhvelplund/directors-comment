@@ -7,7 +7,7 @@
 gh = "2.104.0"
 node = "26.15.1"
 pre-commit = "4.7.0"
-uv = "latest"
+uv = "0.14.0"
 # commitizen bumps the version, tags and writes the changelog from Conventional Commits (see docs/releasing.md).
 "pipx:commitizen" = "4.19.3"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }

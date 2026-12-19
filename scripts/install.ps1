@@ -14,8 +14,10 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   Invoke-WebRequest "$base/$asset" -OutFile (Join-Path $tmp $asset)
-  $sums = (Invoke-WebRequest "$base/SHA256SUMS").Content
-  $expected = ($sums -split "`n" | Where-Object { $_ -match [regex]::Escape($asset) + '\s*$' } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+  # Download to a file: .Content is a byte[] for application/octet-stream, which GitHub serves for release assets.
+  Invoke-WebRequest "$base/SHA256SUMS" -OutFile (Join-Path $tmp "SHA256SUMS")
+  $sums = Get-Content (Join-Path $tmp "SHA256SUMS")
+  $expected = ($sums | Where-Object { $_ -match [regex]::Escape($asset) + '\s*$' } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
   $actual = (Get-FileHash (Join-Path $tmp $asset) -Algorithm SHA256).Hash.ToLower()
   if (-not $expected -or $expected.ToLower() -ne $actual) { throw "checksum mismatch for $asset" }
   New-Item -ItemType Directory -Force -Path $dir | Out-Null

@@ -4,11 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cz=$(sed -n 's/^version = "\(.*\)"/\1/p' .cz.toml | head -1)
-cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' cli/Cargo.toml | head -1)
-lock=$(awk '/^name = "dc"$/ {getline; sub(/^version = "/, ""); sub(/"$/, ""); print; exit}' cli/Cargo.lock)
-ext=$(sed -n 's/^ *"version": "\(.*\)",*/\1/p' extension/package.json | head -1)
-dcv=$(sed -n 's/^ *"dcVersion": "\(.*\)",*/\1/p' extension/package.json | head -1)
+# Checkouts on Windows may have CRLF line endings; drop the CR so versions compare equal.
+lf() { tr -d '\r' < "$1"; }
+cz=$(lf .cz.toml | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+cargo=$(lf cli/Cargo.toml | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+lock=$(lf cli/Cargo.lock | awk '/^name = "dc"$/ {getline; sub(/^version = "/, ""); sub(/"$/, ""); print; exit}')
+ext=$(lf extension/package.json | sed -n 's/^ *"version": "\(.*\)",*/\1/p' | head -1)
+dcv=$(lf extension/package.json | sed -n 's/^ *"dcVersion": "\(.*\)",*/\1/p' | head -1)
 
 status=0
 for pair in "cli/Cargo.toml=$cargo" "cli/Cargo.lock=$lock" "extension/package.json=$ext" "extension/package.json dcVersion=$dcv"; do

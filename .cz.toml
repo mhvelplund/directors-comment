@@ -18,4 +18,4 @@ update_changelog_on_bump = true
 changelog_incremental = true
 bump_message = "chore(release): $current_version → $new_version [skip ci]"
 # Runs after the version files are rewritten and before the commit, so Cargo.lock matches the new version.
-pre_bump_hooks = ["cargo update --offline --workspace --manifest-path cli/Cargo.toml"]
+pre_bump_hooks = ["cargo update --workspace --manifest-path cli/Cargo.toml"]
