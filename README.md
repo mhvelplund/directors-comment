@@ -65,7 +65,7 @@ To build and install it yourself, you need the pinned tools (`mise install`):
 ```sh
 mise run ext:test       # builds dc first, then runs the extension tests against it
 mise run ext:package    # builds extension/directors-comment-<version>.vsix, without a bundled dc
-code --install-extension extension/directors-comment-*.vsix
+code --install-extension extension/directors-comment-<version>.vsix
 ```
 
 A VSIX built this way needs `dc` on `PATH` (`mise run build` puts it there) or in the `dc.path` setting.
