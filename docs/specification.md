@@ -476,6 +476,13 @@ These are intended, but not part of the MVP.
 - **An MCP server**, as a thin wrapper over the CLI.
 - **An improved sidecar format**, replacing or complementing YAML.
 - **Other editors.**
+- **Language delegates.** Instead of bundling a tree-sitter grammar for each language in `dc`, `dc` would detect the
+  language from the file extension, or from a command-line override, and hand the language-specific work to a separate
+  executable on `PATH`, named `dc-<language>` (`dc-cpp`, `dc-markdown`, `dc-rust`), in the way `git` finds its
+  subcommands. If the delegate for a file's language is not installed, `dc` would print installation instructions for
+  it. This would keep the core binary small and let each language be added and released independently. It would also
+  need a defined protocol between `dc` and a delegate, and a decision on how delegates relate to the fallback table.
+- **Package manager distribution.** `dc` and its delegates installable with Homebrew, winget and Chocolatey.
 
 ## Success criteria
 
