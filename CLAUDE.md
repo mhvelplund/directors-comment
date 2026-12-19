@@ -16,7 +16,7 @@ Tools are pinned in `mise.toml`; tasks run inside `cli/`. A C compiler is needed
 mise install            # Rust toolchain (also gh, node)
 mise run check          # what CI runs: lint (cargo fmt --check, clippy -D warnings) + test
 mise run build          # debug build; mise puts cli/target/debug on PATH
-mise run build:release  # size-optimized (opt-level z, LTO, panic=abort)
+mise run build:release  # size-optimized (opt-level z, LTO, panic=abort), then UPX-packed except on macOS
 mise run fmt
 
 cd cli && cargo test <name>        # single test
