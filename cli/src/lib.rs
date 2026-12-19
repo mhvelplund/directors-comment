@@ -1,6 +1,7 @@
 //! `dc`: the reference implementation of Director's Comments.
 
 pub mod anchor;
+pub mod delegate;
 pub mod doc;
 pub mod lang;
 pub mod lint;

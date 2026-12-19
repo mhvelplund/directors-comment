@@ -66,21 +66,15 @@ pub enum Response {
     Error { id: u64, error: String },
 }
 
-#[derive(Serialize)]
-struct HelloLine<'a> {
-    hello: HelloRef<'a>,
-}
-
-#[derive(Serialize)]
-struct HelloRef<'a> {
-    protocol: u32,
-    name: &'a str,
-    version: &'a str,
+/// The whole first line a delegate prints, wrapping its [`Hello`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloLine {
+    pub hello: Hello,
 }
 
 /// The first line a delegate prints: `{"hello":{"protocol":1,"name":...,"version":...}}`.
 pub fn hello_line(name: &str, version: &str) -> String {
-    let line = HelloLine { hello: HelloRef { protocol: PROTOCOL, name, version } };
+    let line = HelloLine { hello: Hello { protocol: PROTOCOL, name: name.into(), version: version.into() } };
     serde_json::to_string(&line).expect("a hello line always serializes")
 }
 
@@ -157,6 +151,12 @@ mod tests {
     #[test]
     fn hello_line_matches_spec() {
         assert_eq!(hello_line("rust", "0.3.0"), r#"{"hello":{"protocol":1,"name":"rust","version":"0.3.0"}}"#);
+    }
+
+    #[test]
+    fn hello_line_parses_back() {
+        let parsed: HelloLine = serde_json::from_str(&hello_line("rust", "0.3.0")).unwrap();
+        assert_eq!(parsed.hello, Hello { protocol: PROTOCOL, name: "rust".into(), version: "0.3.0".into() });
     }
 
     #[test]

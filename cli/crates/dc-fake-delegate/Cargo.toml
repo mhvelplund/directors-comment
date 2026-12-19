@@ -1,0 +1,11 @@
+[package]
+name = "dc-fake-delegate"
+version.workspace = true
+edition = "2024"
+rust-version = "1.88"
+description = "A misbehaving delegate for testing the dc delegate client; never released"
+license = "MIT"
+publish = false
+
+[dependencies]
+dc-protocol = { path = "../dc-protocol" }

@@ -16,6 +16,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+dc-protocol = { path = "crates/dc-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml_ng = "0.10"
@@ -36,4 +37,3 @@ strip = true
 
 [dev-dependencies]
 jsonschema = { version = "0.66.1", default-features = false }
-dc-protocol = { path = "crates/dc-protocol" }
