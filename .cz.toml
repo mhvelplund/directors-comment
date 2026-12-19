@@ -5,7 +5,7 @@ name = "cz_conventional_commits"
 # The version lives here and is copied into the files below. `cargo` and `npm` providers only read a manifest in the
 # repository root, and this repository keeps them in cli/ and extension/.
 version_provider = "commitizen"
-version = "0.2.0"
+version = "0.2.1"
 version_files = [
   "cli/Cargo.toml:^version",
   "extension/package.json:\"version\"",

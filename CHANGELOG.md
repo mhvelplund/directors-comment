@@ -1,3 +1,9 @@
+## v0.2.1 (2026-12-19)
+
+### Fix
+
+- **release**: push the version tag by name (#11)
+
 ## v0.2.0 (2026-12-19)
 
 ### Feat
