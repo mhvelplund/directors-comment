@@ -73,6 +73,18 @@ fn find_tag_start(text: &str) -> Option<usize> {
 }
 // </dc 12e1fc2f-302e-4757-9be7-7c218826d6ea>
 
+/// Whether `text` holds `<dc` or `</dc` in any case: without either, no comment in it can be an anchor or a malformed
+/// one, so it need not be scanned.
+pub fn may_contain_tag(text: &str) -> bool {
+    let b = text.as_bytes();
+    (0..b.len()).any(|i| {
+        b[i] == b'<' && {
+            let j = if b.get(i + 1) == Some(&b'/') { i + 2 } else { i + 1 };
+            b.get(j..j + 2).is_some_and(|n| n.eq_ignore_ascii_case(b"dc"))
+        }
+    })
+}
+
 // <dc 0b75e257-bc0a-475b-a6cd-d8152613f502>
 /// Whether `id` is a valid id: one or more of `A-Za-z0-9_-`.
 pub fn valid_id(id: &str) -> bool {
@@ -192,5 +204,15 @@ mod tests {
         assert_eq!(parse_comment("see <dc 1/>"), Parsed::Shared);
         assert_eq!(parse_comment("<dc 1/> and more"), Parsed::Shared);
         assert_eq!(parse_comment("<dc 1>\nsecond line"), Parsed::Shared);
+    }
+
+    #[test]
+    fn may_contain_tag_finds_opening_and_closing_tags_in_any_case() {
+        for yes in ["# <dc a/>", "<DC a>", "x </Dc a>", "<dc", "</dc"] {
+            assert!(may_contain_tag(yes), "{yes:?}");
+        }
+        for no in ["", "# just a comment", "< dc a>", "<d c>", "</ dc>", "<", "</"] {
+            assert!(!may_contain_tag(no), "{no:?}");
+        }
     }
 }

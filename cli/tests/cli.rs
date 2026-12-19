@@ -695,8 +695,9 @@ fn override_file_moves_h_to_c() {
 fn override_file_applies_to_the_whole_tree_below_it() {
     let root = project("override-tree", &[(".dc-languages.yaml", "prefer:\n  .h: c\n")]);
     std::fs::create_dir_all(root.join("sub")).unwrap();
-    std::fs::write(root.join("sub/a.h"), "int x;\n").unwrap();
-    std::fs::write(root.join("b.h"), "int y;\n").unwrap();
+    // Each file has an anchor, so lint must read it through a delegate rather than skip it.
+    std::fs::write(root.join("sub/a.h"), "// <dc a/>\nint x;\n").unwrap();
+    std::fs::write(root.join("b.h"), "// <dc b/>\nint y;\n").unwrap();
     let delegates = tmp("override-tree-delegates");
     fake_delegate(&delegates, "c");
     let (code, out, err) = output(dc_without_delegates(&delegates).args(["lint"]).current_dir(&root));
@@ -813,4 +814,45 @@ fn real_shell_delegate_serves_show_and_lint() {
 #[test]
 fn extensionless_bash_shebang_routes_to_the_shell_delegate() {
     real_delegate_round_trip("e2e-shebang", "run", "#!/usr/bin/env bash\n# <dc a>\necho hi\n# </dc a>\n", 3);
+}
+
+/// Runs `dc` in `fixtures/<dir>` with no delegate available.
+fn dc_no_delegates_in(dir: &str, args: &[&str]) -> (i32, String, String) {
+    let empty = tmp(&format!("no-delegates-{}", dir.replace('/', "-")));
+    output(dc_without_delegates(&empty).args(args).current_dir(fixtures().join(dir)))
+}
+
+#[test]
+fn a_file_without_anchors_needs_no_delegate() {
+    for args in [&["lint"][..], &["lint", "plain.sh"], &["lint", "--format", "json"]] {
+        let (code, out, err) = dc_no_delegates_in("no-anchors/clean", args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+        assert!(!out.contains("missing-delegate"), "{args:?}: {out}");
+    }
+}
+
+#[test]
+fn a_file_with_an_anchor_still_needs_its_delegate() {
+    let (code, out, err) = dc_no_delegates_in("no-anchors/anchored", &["lint", "--format", "json"]);
+    assert_eq!(code, 2, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let missing: Vec<&str> = v["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "missing-delegate")
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    // The tag name is case-insensitive, so `<DC` counts too.
+    assert_eq!(missing, vec!["a.sh", "b.sh"], "{out}");
+}
+
+#[test]
+fn a_sidecar_entry_for_a_file_without_anchors_is_unanchored() {
+    for args in [&["lint"][..], &["lint", ".b.sh.dc.yaml"]] {
+        let (code, out, err) = dc_no_delegates_in("no-anchors/sidecar", args);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        assert!(out.contains(".b.sh.dc.yaml:1:1: error[unanchored-entry]: id `gone` has no anchor in b.sh"), "{args:?}: {out}");
+        assert!(!out.contains("missing-delegate"), "{args:?}: {out}");
+    }
 }

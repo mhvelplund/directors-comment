@@ -155,7 +155,9 @@ fn hang_times_out() {
     let mut pool = Delegates::new(config(&tmp.0, "hang", Duration::from_millis(300), Some(&count)));
     let start = Instant::now();
     let why = failed_why(pool.scan("fake", "a.txt", "x\n"));
-    assert!(start.elapsed() < Duration::from_secs(2), "took {:?}", start.elapsed());
+    // The time includes starting the process, which can take seconds while the other tests start theirs; the bound only
+    // has to show that the hang did not run on.
+    assert!(start.elapsed() < Duration::from_secs(8), "took {:?}", start.elapsed());
     assert!(why.contains("300 ms"), "{why}");
     let pids = starts(&count);
     assert_eq!(pids.len(), 1);

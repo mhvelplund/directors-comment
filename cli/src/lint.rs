@@ -120,6 +120,11 @@ fn first_line(path: &Path) -> Option<String> {
 }
 // </dc 4f8b2c61-d903-4e7a-a5b1-6c0e9d3f7a28>
 
+/// The first line of a source text, without a byte order mark: enough for the shebang rule.
+fn first_line_of(src: &str) -> Option<String> {
+    src.strip_prefix('\u{feff}').unwrap_or(src).lines().next().map(str::to_string)
+}
+
 impl Linter<'_> {
     // <dc 6af0634c-94d8-43da-b0e5-9838d5bb96ea>
     fn add(&mut self, file: &Path, line: usize, col: usize, severity: Severity, code: &'static str, message: String) {
@@ -174,6 +179,19 @@ impl Linter<'_> {
                 return;
             }
         };
+        // A file with no `<dc` or `</dc` has no anchors and no malformed ones, so its delegate need not run (or be
+        // installed). A file named explicitly still gets the language check, for its `unsupported` warning.
+        if !crate::anchor::may_contain_tag(&src) {
+            let checked = if explicit { self.ctx.language_of(path, || first_line_of(&src)).map(drop) } else { Ok(()) };
+            match checked {
+                Ok(()) => self.ids.insert(path.to_path_buf(), Some(HashSet::new())),
+                Err(e) => {
+                    self.ids.insert(path.to_path_buf(), None);
+                    return self.scan_failed(path, explicit, e);
+                }
+            };
+            return;
+        }
         let scan = match scan::scan(self.ctx, path, &src, None) {
             Ok(s) => s,
             Err(e) => {
@@ -247,6 +265,15 @@ impl Linter<'_> {
         if !self.ids.contains_key(path) {
             let ids = match std::fs::read_to_string(path) {
                 Err(_) => None,
+                // Without `<dc` there are no anchors, so every entry is unanchored, as long as some language reads the file.
+                Ok(src) if !crate::anchor::may_contain_tag(&src) => match self.ctx.language_of(path, || first_line_of(&src)) {
+                    Ok(_) => Some(HashSet::new()),
+                    Err(e @ ScanError::BadOverride(_)) => {
+                        self.scan_failed(path, false, e);
+                        None
+                    }
+                    Err(_) => None,
+                },
                 Ok(src) => match scan::scan(self.ctx, path, &src, None) {
                     Ok(scan) => Some(doc::analyze(&scan).ids),
                     // The sidecar's entries cannot be checked; say why instead of passing them.

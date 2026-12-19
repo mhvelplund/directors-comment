@@ -43,7 +43,8 @@ On Windows use [`scripts/install.ps1`](scripts/install.ps1), with `-Version v<ve
 Both scripts take a dry run (`--dry-run` before the version, or `-DryRun`) that prints the assets and URLs without
 downloading. `dc` looks for `dc-<language>` (`.exe` on Windows) in the directories listed in `DC_DELEGATE_DIR`, then on
 `PATH`. A file whose delegate is missing is reported as such (`missing-delegate`, exit code 2), with the asset to
-download; it is never taken for a file without comments. See [`docs/releasing.md`](docs/releasing.md) for releases,
+download; it is never taken for a file without comments. (`dc lint` needs no delegate for a file that contains no `<dc`
+at all.) See [`docs/releasing.md`](docs/releasing.md) for releases,
 versioning and the macOS quarantine note.
 
 ## Building from source
