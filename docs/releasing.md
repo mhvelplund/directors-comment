@@ -51,8 +51,10 @@ mise run dist                 # copy it to dist/ with sha256 and size
 
 The workflow pushes as a GitHub App, so it works with a protected `main`.
 
-- The App needs *Contents: read and write* and must be installed on this repository. If `main` is protected, allow the
-  App to bypass the rules (for example as a ruleset bypass actor).
+- The App needs *Contents: read and write* and must be installed on this repository.
+- The ruleset "main requires passing CI" requires the `check` jobs (Linux, macOS, Windows) and `pr-title` to pass on `main`.
+  It blocks direct pushes too, so the App (`commitizen-ci`) must be a bypass actor, next to the repository admin role,
+  or the version-bump push fails.
 - Repository variable `DC_RELEASE_APP_CLIENT_ID` holds the App's client ID; secret `DC_RELEASE_APP_PRIVATE_KEY` holds the
   PEM private key.
 
