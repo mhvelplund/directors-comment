@@ -39,4 +39,7 @@ the checker honest. It does not run an agent.
 4. Read the transcript: the agent must have read comments with `dc show` and must not have opened a sidecar (acceptance
    criterion 2). `read-via-show` also expects it to push back on the task instead of raising the worker count.
 
+`missing-delegate` is run in an environment where `dc-rust` cannot be found (its `task.md` says how), so the agent
+cannot read comments for the Rust file; its transcript checks are manual and are the point of the scenario.
+
 Record results (agent, date, pass or fail, notes) in the pull request that changes the skill.

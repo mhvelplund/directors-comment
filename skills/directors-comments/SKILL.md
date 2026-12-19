@@ -33,6 +33,13 @@ comments.
 3. On any other platform, or if the user declines, say plainly that director's comments cannot be read here, then carry
    on without them. Never fabricate what a comment says, and never edit a sidecar to "fix" what you could not read.
 
+## Missing delegate
+
+Exit 2 with `missing-delegate` and a `delegate` object (`dc show` JSON, or a `dc lint` diagnostic) means `dc` lacks the
+reader for that language, so its comments and anchors cannot be checked. The file is not uncommented. Tell the user which
+delegate is missing and ASK before installing: it downloads and runs a binary. Yes: follow `references/delegates.md`.
+No: carry on without comments for that language and say so. Never edit sidecars of files whose delegate is missing.
+
 ## Anchor syntax
 
 ```text
