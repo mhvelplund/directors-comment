@@ -73,13 +73,14 @@ pub fn load(path: &Path) -> Result<Sidecar, String> {
     }
     let is_dir = path.file_name().is_some_and(|n| n == DIR_SIDECAR);
     let body = if is_dir {
-        let mut files = BTreeMap::new();
+        let mut files: BTreeMap<String, Entries> = BTreeMap::new();
         match body {
             Value::Null => {}
             Value::Mapping(m) => {
                 for (k, v) in &m {
-                    let file = scalar(k).ok_or("file paths must be strings")?;
-                    files.insert(file.clone(), entries(v).map_err(|e| format!("{file}: {e}"))?);
+                    let file = key(k)?;
+                    let found = entries(v).map_err(|e| format!("{file}: {e}"))?;
+                    files.entry(normalize_key(&file)).or_default().extend(found);
                 }
             }
             _ => return Err("a .dc.yaml maps file paths to comments".into()),
@@ -91,13 +92,34 @@ pub fn load(path: &Path) -> Result<Sidecar, String> {
     Ok(Sidecar { path: path.to_path_buf(), text, root, unknown_meta, body })
 }
 
-/// Ids are compared as text, so `0` and `"0"` are the same id.
+/// Normalizes a per-directory path key: `./f.py` and `f.py` are the same
+/// file. Absolute paths and `..` are left alone, so that the linter can
+/// reject them.
+fn normalize_key(key: &str) -> String {
+    if key.starts_with('/') {
+        return key.to_string();
+    }
+    key.split('/').filter(|s| !s.is_empty() && *s != ".").collect::<Vec<_>>().join("/")
+}
+
+/// A scalar value as text.
 fn scalar(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
         Value::Bool(b) => Some(b.to_string()),
         _ => None,
+    }
+}
+
+/// A mapping key. Keys must be strings: YAML reads an unquoted `0`, `1.0`,
+/// `0x1F` or `true` as a number or boolean, so those must be quoted.
+fn key(v: &Value) -> Result<String, String> {
+    match v {
+        Value::String(s) => Ok(s.clone()),
+        Value::Number(n) => Err(format!("the key `{n}` is a number, not a string: put it in quotes (\"{n}\")")),
+        Value::Bool(b) => Err(format!("the key `{b}` is a boolean, not a string: put it in quotes (\"{b}\")")),
+        _ => Err("keys must be strings".into()),
     }
 }
 
@@ -110,7 +132,7 @@ fn entries(v: &Value) -> Result<Entries, String> {
     };
     let mut out = Entries::new();
     for (k, v) in m {
-        let id = scalar(k).ok_or("ids must be scalars")?;
+        let id = key(k)?;
         let text = match v {
             Value::Null => String::new(),
             other => scalar(other).ok_or_else(|| format!("the comment for id `{id}` must be text"))?,
@@ -143,11 +165,21 @@ mod tests {
     }
 
     #[test]
-    fn per_file_ids_are_text() {
-        let s = load_str(".a.py.dc.yaml", "0: zero\n\"1\": one\n").unwrap();
+    fn quoted_numeric_ids_are_strings() {
+        let s = load_str(".a.py.dc.yaml", "\"0\": zero\n\"1\": one\n").unwrap();
         let Body::PerFile(e) = s.body else { panic!() };
         assert_eq!(e["0"], "zero");
         assert_eq!(e["1"], "one");
+    }
+
+    #[test]
+    fn unquoted_non_string_keys_are_errors() {
+        for k in ["0", "1.0", "0x1F", "true", "1e3"] {
+            let e = load_str(".a.py.dc.yaml", &format!("{k}: x\n")).unwrap_err();
+            assert!(e.contains("put it in quotes"), "{k}: {e}");
+        }
+        assert!(load_str(".dc.yaml", "123:\n  a: b\n").is_err());
+        assert!(load_str(".dc.yaml", "a.py:\n  0: b\n").is_err());
     }
 
     #[test]
@@ -157,6 +189,16 @@ mod tests {
         assert_eq!(s.unknown_meta, vec!["future"]);
         let Body::PerDir(f) = s.body else { panic!() };
         assert_eq!(f["x/a.go"]["0"], "hi\n");
+    }
+
+    #[test]
+    fn path_keys_are_normalized() {
+        let s = load_str(".dc.yaml", "\"./a/./b.go\":\n  x: one\n\"a//b.go\":\n  y: two\n\"/abs.go\":\n  z: 3\n\"../up.go\":\n  w: 4\n")
+            .unwrap();
+        let Body::PerDir(f) = s.body else { panic!() };
+        let keys: Vec<_> = f.keys().cloned().collect();
+        assert_eq!(keys, vec!["../up.go", "/abs.go", "a/b.go"]);
+        assert_eq!(f["a/b.go"].len(), 2);
     }
 
     #[test]

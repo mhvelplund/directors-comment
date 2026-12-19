@@ -81,7 +81,7 @@ pub fn analyze(scan: &Scan) -> Doc {
     let mut by_id: HashMap<String, Vec<Raw>> = HashMap::new();
 
     for c in &scan.comments {
-        let col = c.start_col + 1;
+        let col = c.start_char_col + 1;
         match parse_comment(&c.text) {
             Parsed::NotAnchor => {}
             Parsed::Malformed(why) => doc.error(c.start_line, col, "malformed-tag", format!("malformed anchor: {why}")),
@@ -104,7 +104,19 @@ pub fn analyze(scan: &Scan) -> Doc {
         let points: Vec<&Raw> = raws.iter().filter(|r| matches!(r.tag, Tag::Point(_))).collect();
 
         if raws.len() > 1 && (!points.is_empty() || opens.len() > 1 || closes.len() > 1) {
-            let dup = &raws[1];
+            // Report the repeated tag, not the first legitimate one.
+            let dup = if points.is_empty() {
+                let (mut seen_open, mut seen_close) = (false, false);
+                raws.iter()
+                    .find(|r| match r.tag {
+                        Tag::Open(_) => std::mem::replace(&mut seen_open, true),
+                        Tag::Close(_) => std::mem::replace(&mut seen_close, true),
+                        Tag::Point(_) => false,
+                    })
+                    .unwrap_or(&raws[1])
+            } else {
+                &raws[1]
+            };
             doc.error(dup.line, dup.col, "duplicate-id", format!("id `{id}` is used more than once in this file"));
             continue;
         }
@@ -198,6 +210,8 @@ mod tests {
         assert_eq!(codes(&doc("a.py", "# </dc a>\nx = 1\n# <dc a>\n")), vec!["close-before-open"]);
         assert_eq!(codes(&doc("a.py", "# <dc a/>\nx = 1\n# <dc a/>\ny = 1\n")), vec!["duplicate-id"]);
         assert_eq!(codes(&doc("a.py", "# <dc a>\n# <dc a>\nx = 1\n# </dc a>\n")), vec!["duplicate-id"]);
+        let d = doc("a.py", "# <dc a>\nx = 1\n# </dc a>\n# </dc a>\n");
+        assert_eq!((d.diags[0].code, d.diags[0].line), ("duplicate-id", 4));
         assert_eq!(codes(&doc("a.py", "# <dc a b>\nx = 1\n")), vec!["malformed-tag"]);
         assert_eq!(codes(&doc("a.py", "# see <dc a/>\nx = 1\n")), vec!["shared-comment"]);
         assert_eq!(codes(&doc("a.py", "x = 1\n# <dc a/>\n")), vec!["dangling-point"]);

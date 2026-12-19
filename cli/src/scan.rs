@@ -14,6 +14,8 @@ pub struct Comment {
     pub start_line: usize,
     /// 0-based byte column where the comment starts.
     pub start_col: usize,
+    /// 0-based column in characters (Unicode scalar values), for reporting.
+    pub start_char_col: usize,
     /// 1-based line where the comment ends.
     pub end_line: usize,
     /// Comment text with delimiters and surrounding whitespace removed.
@@ -83,8 +85,16 @@ impl LineIndex {
     }
 }
 
-fn make_comment(raw: &str, start: (usize, usize), end_byte_line: usize, d: &Delims) -> Comment {
-    Comment { start_line: start.0 + 1, start_col: start.1, end_line: end_byte_line + 1, text: strip_comment(raw, d) }
+fn make_comment(src: &str, idx: &LineIndex, start_byte: usize, end_byte_line: usize, raw: &str, d: &Delims) -> Comment {
+    let start = idx.pos(start_byte);
+    let char_col = src[start_byte - start.1..start_byte].chars().count();
+    Comment {
+        start_line: start.0 + 1,
+        start_col: start.1,
+        start_char_col: char_col,
+        end_line: end_byte_line + 1,
+        text: strip_comment(raw, d),
+    }
 }
 
 /// Removes the comment delimiters and surrounding whitespace.
@@ -138,14 +148,14 @@ fn scan_lexical(src: &str, d: &Delims) -> Scan {
         let block_len = block_d.map_or(0, |(o, _)| o.len());
         if line_len > 0 && line_len >= block_len {
             let end = rest.find('\n').map_or(src.len(), |e| i + e);
-            comments.push(make_comment(&src[i..end], idx.pos(i), idx.pos(i).0, d));
+            comments.push(make_comment(src, &idx, i, idx.pos(i).0, &src[i..end], d));
             i = end;
         } else if block_len > 0 {
             let (open, close) = block_d.unwrap();
             let from = i + open.len();
             let end = src[from..].find(close.as_str()).map_or(src.len(), |e| from + e + close.len());
             let end_line = idx.pos(end.saturating_sub(1)).0;
-            comments.push(make_comment(&src[i..end], idx.pos(i), end_line, d));
+            comments.push(make_comment(src, &idx, i, end_line, &src[i..end], d));
             i = end;
         } else {
             let (line, col) = idx.pos(i);
@@ -173,7 +183,7 @@ fn visit(node: Node, src: &str, idx: &LineIndex, d: &Delims, scan: &mut Scan) {
         // A line comment may include its trailing newline.
         let last = src[start..end].trim_end().len() + start;
         let end_line = idx.pos(last.saturating_sub(1).max(start)).0;
-        scan.comments.push(make_comment(&src[start..end], idx.pos(start), end_line, d));
+        scan.comments.push(make_comment(src, idx, start, end_line, &src[start..end], d));
         return;
     }
     if node.child_count() == 0 {
@@ -229,7 +239,7 @@ fn scan_markdown(src: &str) -> Result<Scan, ScanError> {
     };
     for (s, e) in merged {
         scan_code(cursor, s, &mut first);
-        comments.push(make_comment(&src[s..e], idx.pos(s), idx.pos(e.saturating_sub(1)).0, &d));
+        comments.push(make_comment(src, &idx, s, idx.pos(e.saturating_sub(1)).0, &src[s..e], &d));
         cursor = e;
     }
     scan_code(cursor, src.len(), &mut first);

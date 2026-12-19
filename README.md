@@ -16,6 +16,16 @@ mise run build      # debug build of cli/target/debug/dc
 Building the tree-sitter grammars needs a C compiler: MSVC build tools on Windows, Xcode command line tools on macOS,
 and `gcc` or `clang` on Linux.
 
+Sidecars have JSON Schemas in [`schema/`](schema), for editors with YAML schema support. To use them in VS Code with the
+YAML extension, add to your settings:
+
+```json
+"yaml.schemas": {
+  "schema/file-sidecar.schema.json": ".*.dc.yaml",
+  "schema/dir-sidecar.schema.json": ".dc.yaml"
+}
+```
+
 ## Using `dc`
 
 ```sh

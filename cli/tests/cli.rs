@@ -94,6 +94,15 @@ fn root_marker_stops_the_search_but_is_still_searched() {
 }
 
 #[test]
+fn dot_slash_path_keys_match_their_file() {
+    let v = show("dotslash", "f.py:2", &[]);
+    assert_eq!(v["comments"][0]["comment"], "found it");
+    let (code, out, _) = dc("dotslash", &["lint"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("missing-comment") && !out.contains("orphan"), "{out}");
+}
+
+#[test]
 fn show_errors_exit_2() {
     assert_eq!(dc("spec", &["show", "nope.py:1"]).0, 2);
     assert_eq!(dc("spec", &["show", "src/main.go"]).0, 2);
@@ -138,6 +147,7 @@ fn lint_sidecar_consistency() {
     assert_eq!(code, 1);
     assert!(out.contains(".gone.py.dc.yaml:1:1: error[orphan-sidecar]"), "{out}");
     assert!(out.contains(".one.py.dc.yaml:2:1: error[unanchored-entry]: id `stale`"), "{out}");
+    assert!(out.contains(".one.py.dc.yaml:3:1: error[bad-id]"), "{out}");
     assert!(out.contains("error[orphan-sidecar-entry]") && out.contains("missing.py"), "{out}");
     assert!(out.contains("error[bad-path]") && out.contains("../escape.py"), "{out}");
     assert!(out.contains("warning[unknown-metadata]"), "{out}");
@@ -164,6 +174,33 @@ fn lint_warns_about_anchors_without_comments() {
 }
 
 #[test]
+fn lint_exits_2_for_files_that_are_not_utf8_and_still_checks_the_rest() {
+    let dir = std::env::temp_dir().join(format!("dc-it-utf8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.py"), b"# first\n# caf\xe9\nx = 1\n").unwrap();
+    std::fs::write(dir.join("b.py"), "# <dc open>\nx = 1\n").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&dir).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(2), "{out}");
+    assert!(out.contains("a.py:2:1: error[not-utf8]"), "{out}");
+    assert!(out.contains("b.py:1:1: error[unclosed-span]"), "{out}");
+    // `dc show` refuses such a file too.
+    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["show", "a.py:3"]).current_dir(&dir).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn diagnostic_columns_count_characters_not_bytes() {
+    let dir = std::env::temp_dir().join(format!("dc-it-cols-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // "é = 1  " is 7 characters but 8 bytes, so the comment starts at column 8.
+    std::fs::write(dir.join("c.py"), "\u{e9} = 1  # <dc a>\n").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&dir).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("c.py:1:8: error[unclosed-span]"), "{out}");
+}
+
+#[test]
 fn lint_bad_paths_exit_2() {
     assert_eq!(dc("spec", &["lint", "does-not-exist"]).0, 2);
     assert_eq!(dc("spec", &["lint", "--nope"]).0, 2);
@@ -174,4 +211,17 @@ fn version_reports_format() {
     let (code, out, _) = dc(".", &["--version"]);
     assert_eq!(code, 0);
     assert!(out.starts_with("dc ") && out.contains("(format 1)"), "{out}");
+}
+
+#[test]
+fn lint_of_one_source_file_still_reports_a_broken_sidecar() {
+    let dir = std::env::temp_dir().join(format!("dc-it-bad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("e.py"), "# <dc a/>\nx = 1\n").unwrap();
+    std::fs::write(dir.join(".e.py.dc.yaml"), "a: [\n").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint", "e.py"]).current_dir(&dir).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.contains(".e.py.dc.yaml:1:1: error[bad-sidecar]"), "{out}");
 }

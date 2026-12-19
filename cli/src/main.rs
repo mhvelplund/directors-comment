@@ -18,7 +18,7 @@ Options:
 Exit codes:
   0  success (for lint: no errors; warnings do not count)
   1  lint found errors
-  2  usage error, or a file could not be read
+  2  usage error, or a file could not be read (lint: or is not valid UTF-8)
 ";
 
 fn main() -> ExitCode {
@@ -104,7 +104,7 @@ fn run_lint(args: &[String]) -> u8 {
                 print!("{}", lint::render_text(&findings));
                 eprintln!("{errors} error(s), {warnings} warning(s)");
             }
-            u8::from(errors > 0)
+            lint::exit_code(&findings)
         }
         Err(e) => {
             eprintln!("dc: {e}");

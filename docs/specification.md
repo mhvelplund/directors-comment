@@ -72,8 +72,9 @@ Anchors look like HTML tags but are **not** XML. They exist to be familiar and e
 1. The tag name is `dc`, matched case-insensitively, so `<dc x>`, `<DC x>` and `<Dc x>` are all anchors. Ids remain
    case-sensitive: `<dc A>` and `<dc a>` are different ids.
 2. Tags have no attributes in v1. Anything after the id other than the closing `>` or `/>` is a syntax error.
-3. An id is any non-empty text without a newline. It must be quoted with double quotes if it contains whitespace or
-   quotes (`<dc "auth flow">`). UUIDs suit generated code, and humans may choose their own ids.
+3. An id matches `[A-Za-z0-9_-]+`: letters, digits, underscore and hyphen. It needs no quoting and cannot contain
+   whitespace, quotes or other punctuation, so a tag never needs escaping. UUIDs suit generated code, and humans may
+   choose their own ids (`auth-flow`, `retry_2`).
 4. An anchor must be the **only content of its comment**: one single-line comment, or one block comment, with no other
    text. This makes anchors cheap and safe to find.
 5. Each span id must have exactly one opening and one closing tag, and the opening tag must come first.
@@ -197,6 +198,11 @@ table rows, fence lines and ordinary paragraph lines all count.
 A sidecar maps ids to director's comments. Two layouts are supported, and both are first-class. A project may use either
 or both.
 
+JSON Schema files describe both layouts, for editors and CI that validate YAML:
+[`schema/file-sidecar.schema.json`](../schema/file-sidecar.schema.json) for per-file sidecars and
+[`schema/dir-sidecar.schema.json`](../schema/dir-sidecar.schema.json) for `.dc.yaml`. They describe the canonical form,
+so they are a little stricter than `dc`, which also accepts `./` in `.dc.yaml` paths. `dc lint` remains the authority.
+
 ### Per-file sidecar
 
 A hidden file next to the source file, named after it with a `.dc.yaml` suffix. `main.go` has `.main.go.dc.yaml`. The
@@ -233,8 +239,10 @@ Rules:
 
 - Paths are relative to the directory that contains the `.dc.yaml` file, use `/` on every operating system, and must not
   contain `..`. A sidecar can describe only files at or below its own directory.
-- Ids are strings. Tools must compare ids as text, so an unquoted `0` and a quoted `"0"` are the same id. Quoting is
-  still recommended, because YAML may reinterpret unquoted scalars such as `010`, `1.0` or `yes`.
+- Ids are strings, and YAML keys must be strings. A number-like id must be quoted, because YAML reads an unquoted `0`,
+  `1.0`, `0x1F` or `1e3` as a number and `true` or `false` as a boolean. A sidecar with such a key is an error. Write
+  `"0":`, not `0:`. YAML parsers disagree about forms such as `010`, so quote every id made only of digits. Tools
+  compare ids as text.
 
 #### Metadata document and root marker
 
@@ -378,10 +386,14 @@ The output of `dc show` is JSON on stdout. Problems that stop it from answering 
 `dc lint [--format text|json] [--git-root] [path...]` checks the given files and directories (default `.`). It skips
 `.git`, `node_modules` and `target`, and skips files it has no tokenizer for. Findings are errors or warnings:
 
-- **Errors:** every syntax error listed in [Syntax errors](#syntax-errors), a sidecar that cannot be read, a sidecar
-  with no source file, a `.dc.yaml` path that is absolute or contains `..`, and a sidecar entry whose id has no anchor.
+- **Errors:** every syntax error listed in [Syntax errors](#syntax-errors) (including an id outside `[A-Za-z0-9_-]+`), a
+  sidecar that cannot be read or has a non-string key, a sidecar with no source file, a `.dc.yaml` path that is
+  absolute or contains `..`, and a sidecar entry whose id is invalid or has no anchor.
 - **Warnings:** an anchor with no comment in any sidecar, a comment that shadows a farther one, unknown metadata
   attributes, and notices that the fallback table was used or that a file did not parse cleanly.
+
+Lines and columns are 1-based, and a column counts characters (Unicode scalar values), not bytes or UTF-16 units, as in
+`rustc` messages. A tab counts as one character. An editor integration converts to its own unit.
 
 The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. The
 JSON format prints `{"schemaVersion": 1, "diagnostics": [...], "summary": {"errors": n, "warnings": n}}`, where each
@@ -391,7 +403,7 @@ diagnostic has `file`, `line`, `column`, `severity`, `code` and `message`.
 |-----------|-------------------------------------------------------------------------------|
 | 0         | Success. For `dc lint`: no errors (warnings do not count).                    |
 | 1         | `dc lint` found errors.                                                       |
-| 2         | Usage error, or a file could not be read or has no supported tokenizer (`dc show`). |
+| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) it has no supported tokenizer. `dc lint` still reports its other findings before exiting. |
 
 #### Reference implementation: build and size
 

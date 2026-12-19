@@ -1,8 +1,10 @@
 # Every CLI dependency and runtime of this repository is pinned here.
 # `mise install` provisions them; CI uses the same file.
-# Node.js is added in milestone 2, when the VS Code extension arrives.
+# gh is for pull requests and CI checks. Node.js is for the VS Code extension (milestone 2).
 
 [tools]
+gh = "2.104.0"
+node = "26.15.1"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 
 [env]

@@ -1,4 +1,4 @@
-//! Anchor syntax: `<dc ID>`, `</dc ID>` and `<dc ID/>`.
+//! Anchor syntax: opening, closing and point tags, each made of the name `dc` and an id.
 //!
 //! Anchors look like HTML tags but are not XML. The tag name is matched
 //! case-insensitively and ids case-sensitively. Tags take no attributes.
@@ -67,6 +67,11 @@ fn find_tag_start(text: &str) -> Option<usize> {
     None
 }
 
+/// Whether `id` is a valid id: one or more of `A-Za-z0-9_-`.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 /// Strictly parses one tag at the start of `s`. Returns the tag and the rest.
 fn parse_tag(s: &str) -> Result<(Tag, &str), String> {
     let mut rest = s.strip_prefix('<').unwrap();
@@ -84,49 +89,18 @@ fn parse_tag(s: &str) -> Result<(Tag, &str), String> {
             "expected whitespace and an id after the tag name".into()
         });
     }
-    let (id, mut rest, quoted) = if let Some(q) = rest.strip_prefix('"') {
-        let mut id = String::new();
-        let mut chars = q.char_indices();
-        let mut end = None;
-        while let Some((i, c)) = chars.next() {
-            match c {
-                '\\' => match chars.next() {
-                    Some((_, e @ ('"' | '\\'))) => id.push(e),
-                    _ => return Err("invalid escape in quoted id (use \\\" or \\\\)".into()),
-                },
-                '"' => {
-                    end = Some(i + 1);
-                    break;
-                }
-                '\n' => return Err("an id cannot contain a newline".into()),
-                c => id.push(c),
-            }
-        }
-        match end {
-            Some(e) => (id, &q[e..], true),
-            None => return Err("unterminated quoted id".into()),
-        }
-    } else {
-        let end = rest.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(rest.len());
-        let word = &rest[..end];
-        if word.contains('"') {
-            return Err("an id containing quotes must be quoted".into());
-        }
-        (word.to_string(), &rest[end..], false)
-    };
-    let mut point = false;
-    if !quoted && id.ends_with('/') {
-        // `<dc 1/>`: the bare id ran up to `>`.
-        if rest.starts_with('>') {
-            point = true;
-        }
-    } else if quoted && rest.starts_with("/>") {
-        point = true;
-        rest = &rest[1..];
-    }
-    let id = if point && !quoted { id[..id.len() - 1].to_string() } else { id };
+    let end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/').unwrap_or(rest.len());
+    let id = &rest[..end];
     if id.is_empty() {
         return Err("tag has no id".into());
+    }
+    if !valid_id(id) {
+        return Err(format!("invalid id `{id}`: ids may contain only letters, digits, `_` and `-`"));
+    }
+    rest = &rest[end..];
+    let point = rest.starts_with("/>");
+    if point {
+        rest = &rest[1..];
     }
     let Some(rest) = rest.strip_prefix('>') else {
         return Err(if rest.is_empty() {
@@ -138,6 +112,7 @@ fn parse_tag(s: &str) -> Result<(Tag, &str), String> {
     if closing && point {
         return Err("a closing tag cannot be self-closing".into());
     }
+    let id = id.to_string();
     let tag = match (closing, point) {
         (true, _) => Tag::Close(id),
         (false, true) => Tag::Point(id),
@@ -173,16 +148,19 @@ mod tests {
     }
 
     #[test]
-    fn quoted_ids() {
-        assert_eq!(tag("<dc \"auth flow\">"), Tag::Open("auth flow".into()));
-        assert_eq!(tag("<dc \"a/b\"/>"), Tag::Point("a/b".into()));
-        assert_eq!(tag("<dc \"say \\\"hi\\\"\">"), Tag::Open("say \"hi\"".into()));
+    fn ids_use_a_restricted_alphabet() {
+        assert_eq!(tag("<dc 8f14e45f-ceea-467a-9575-a1b2c3d4e5f6/>"), Tag::Point("8f14e45f-ceea-467a-9575-a1b2c3d4e5f6".into()));
+        assert_eq!(tag("<dc auth_flow-2>"), Tag::Open("auth_flow-2".into()));
+        assert_eq!(tag("<dc 010>"), Tag::Open("010".into()));
+        assert!(valid_id("A-z_0") && !valid_id("") && !valid_id("a b") && !valid_id("a/b") && !valid_id("a.b") && !valid_id("\u{e9}"));
     }
 
     #[test]
-    fn ids_may_contain_slashes_and_dashes() {
-        assert_eq!(tag("<dc a/b>"), Tag::Open("a/b".into()));
-        assert_eq!(tag("<dc 8f14e45f-ceea-467a-9575-a1b2c3d4e5f6/>"), Tag::Point("8f14e45f-ceea-467a-9575-a1b2c3d4e5f6".into()));
+    fn invalid_ids_are_malformed() {
+        for s in ["<dc \"auth flow\">", "<dc \"a\"/>", "<dc a.b>", "<dc caf\u{e9}/>", "<dc 'x'>"] {
+            let Parsed::Malformed(why) = parse_comment(s) else { panic!("{s}") };
+            assert!(why.contains("invalid id"), "{s}: {why}");
+        }
     }
 
     #[test]
@@ -194,7 +172,7 @@ mod tests {
 
     #[test]
     fn malformed() {
-        for s in ["<dc>", "<dc >", "<dc a b>", "<dc a", "<dc a >", "</dc a/>", "<dc \"a>", "<dc a\"b>", "<dc/>", "<dc a x=1>"] {
+        for s in ["<dc>", "<dc >", "<dc a b>", "<dc a", "<dc a >", "</dc a/>", "<dc/>", "<dc a/b>", "<dc a x=1>", "<dc a\"b>"] {
             assert!(matches!(parse_comment(s), Parsed::Malformed(_)), "{s}: {:?}", parse_comment(s));
         }
     }

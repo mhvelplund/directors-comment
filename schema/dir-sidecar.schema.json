@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mhvelplund/directors-comment/main/schema/dir-sidecar.schema.json",
+  "title": "Director's Comments per-directory sidecar",
+  "description": "A `.dc.yaml` file. It holds one or two YAML documents. An optional first document holds metadata (`root: true` ends the upward search for further `.dc.yaml` files). The last document maps file paths, relative to this directory, to objects of anchor ids and comments. This schema validates a single document, so it accepts either kind. Unknown metadata attributes are ignored by `dc`, with a lint warning, but a metadata document must contain `root` to match here.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/metadata"
+    },
+    {
+      "$ref": "#/$defs/comments"
+    }
+  ],
+  "$defs": {
+    "metadata": {
+      "description": "The metadata document.",
+      "type": "object",
+      "required": ["root"],
+      "properties": {
+        "root": {
+          "description": "If true, tools do not look for `.dc.yaml` files in any parent directory. This file is still searched.",
+          "type": "boolean"
+        }
+      }
+    },
+    "comments": {
+      "description": "The comments document: file paths mapped to ids and comments.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/path"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/fileComments"
+      }
+    },
+    "path": {
+      "description": "A path relative to this directory, using `/` on every operating system, without `.` or `..` segments.",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)(?!.*\\\\)[^:]+$"
+    },
+    "fileComments": {
+      "type": "object",
+      "propertyNames": {
+        "description": "An anchor id: letters, digits, underscore and hyphen.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+$"
+      },
+      "additionalProperties": {
+        "description": "The director's comment, as markdown. Its first paragraph is the summary.",
+        "type": "string"
+      }
+    }
+  },
+  "examples": [
+    { "root": true },
+    {
+      "cmd/main.go": {
+        "0": "Entry point.",
+        "1": "Wires everything together"
+      }
+    }
+  ]
+}

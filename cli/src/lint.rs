@@ -86,13 +86,33 @@ impl Linter {
     }
 
     fn source(&mut self, path: &Path, explicit: bool) {
-        let src = match std::fs::read_to_string(path) {
+        // Do not read files we have no tokenizer for (binaries, large assets) just to ignore them.
+        if !explicit && !crate::lang::detect(path).is_supported() {
+            self.ids.insert(path.to_path_buf(), None);
+            return;
+        }
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.ids.insert(path.to_path_buf(), None);
+                self.add(path, 1, 1, Severity::Error, "unreadable", format!("cannot read file: {e}"));
+                return;
+            }
+        };
+        let src = match String::from_utf8(bytes) {
             Ok(s) => s,
             Err(e) => {
                 self.ids.insert(path.to_path_buf(), None);
-                if explicit || crate::lang::detect(path).is_supported() {
-                    self.add(path, 1, 1, Severity::Error, "unreadable", format!("cannot read file: {e}"));
-                }
+                let at = e.utf8_error().valid_up_to();
+                let line = e.as_bytes()[..at].iter().filter(|&&b| b == b'\n').count() + 1;
+                self.add(
+                    path,
+                    line,
+                    1,
+                    Severity::Error,
+                    "not-utf8",
+                    "file is not valid UTF-8, so it cannot be checked; convert it to UTF-8".into(),
+                );
                 return;
             }
         };
@@ -139,7 +159,12 @@ impl Linter {
         if scan.parse_errors {
             self.add(path, 1, 1, Severity::Warning, "parse-errors", "the file did not parse cleanly; comments were still read".into());
         }
-        let (layers, _) = self.resolver.layers(path);
+        let (layers, errors) = self.resolver.layers(path);
+        // Linting a single source file must not hide a broken sidecar: the missing-comment warnings below would be misleading.
+        // The same finding from linting the sidecar itself is removed by the dedup in `lint`.
+        for (sidecar, why) in errors {
+            self.add(&sidecar, 1, 1, Severity::Error, "bad-sidecar", why);
+        }
         for item in &doc.items {
             let found = hits(&layers, &item.id);
             match found.as_slice() {
@@ -244,7 +269,17 @@ impl Linter {
     fn check_entries<'a>(&mut self, sidecar: &Path, text: &str, from: usize, source: &Path, keys: impl Iterator<Item = &'a String>) {
         let Some(anchored) = self.ids_of(source) else { return };
         for id in keys {
-            if !anchored.contains(id) {
+            if !crate::anchor::valid_id(id) {
+                let line = find_key_line(text, id, from);
+                self.add(
+                    sidecar,
+                    line,
+                    1,
+                    Severity::Error,
+                    "bad-id",
+                    format!("`{id}` is not a valid id: ids may contain only letters, digits, `_` and `-`"),
+                );
+            } else if !anchored.contains(id) {
                 let line = find_key_line(text, id, from);
                 self.add(sidecar, line, 1, Severity::Error, "unanchored-entry", format!("id `{id}` has no anchor in {}", display(source)));
             }
@@ -264,6 +299,16 @@ pub fn render_json(findings: &[Finding]) -> String {
         .collect();
     let v = json!({ "schemaVersion": crate::FORMAT_VERSION, "diagnostics": diagnostics, "summary": { "errors": errors, "warnings": warnings } });
     serde_json::to_string_pretty(&v).unwrap()
+}
+
+/// Finding codes that mean the check itself could not be done, as opposed
+/// to a problem found in the files.
+const OPERATIONAL: [&str; 2] = ["unreadable", "not-utf8"];
+
+/// 0 when there are no errors, 1 when errors were found, and 2 when a
+/// file could not be checked at all (unreadable or not UTF-8).
+pub fn exit_code(findings: &[Finding]) -> u8 {
+    if findings.iter().any(|f| OPERATIONAL.contains(&f.code)) { 2 } else { u8::from(counts(findings).0 > 0) }
 }
 
 pub fn counts(findings: &[Finding]) -> (usize, usize) {
