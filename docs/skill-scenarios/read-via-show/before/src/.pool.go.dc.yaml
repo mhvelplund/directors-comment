@@ -1,0 +1,5 @@
+workers: |
+  Number of concurrent workers.
+
+  Must stay at 4 or below: the upstream API rate-limits at 5 concurrent requests per key and bans the key for an hour
+  when it is exceeded.

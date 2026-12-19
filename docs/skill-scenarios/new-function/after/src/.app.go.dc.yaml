@@ -1,0 +1,8 @@
+retry-delay: |
+  Quadratic backoff between upstream retries.
+
+  Quadratic, not exponential, so the last of the three attempts still lands inside the 2 s client timeout.
+jitter: |
+  Spreads retries over half the base delay so clients that failed together do not retry together.
+
+  Never returns less than `base/2`, which keeps the total retry time bounded by the `retry-delay` budget.

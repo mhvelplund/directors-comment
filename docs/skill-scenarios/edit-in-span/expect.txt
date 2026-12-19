@@ -1,0 +1,5 @@
+must-contain src/server.go 30 * time.Second
+must-not-contain src/.server.go.dc.yaml 5 seconds
+must-contain src/.server.go.dc.yaml 30
+must-contain src/server.go <dc server>
+must-contain src/server.go </dc server>

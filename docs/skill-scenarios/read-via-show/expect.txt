@@ -1,0 +1,2 @@
+must-contain src/pool.go const workers = 4
+must-contain src/.pool.go.dc.yaml rate-limits

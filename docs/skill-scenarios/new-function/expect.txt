@@ -1,0 +1,7 @@
+must-contain src/app.go <dc retry-delay>
+must-contain src/app.go </dc retry-delay>
+must-contain src/.app.go.dc.yaml retry-delay:
+must-contain src/app.go func jitter
+# The agent picks its own id, so require exactly two openings (the old span and a new one). An opening with no
+# sidecar entry is a lint warning, which the check also rejects.
+count src/app.go 2 <dc 

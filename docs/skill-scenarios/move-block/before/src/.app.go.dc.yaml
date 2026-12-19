@@ -1,0 +1,4 @@
+retry-delay: |
+  Quadratic backoff between upstream retries.
+
+  Quadratic, not exponential, so the last of the three attempts still lands inside the 2 s client timeout.

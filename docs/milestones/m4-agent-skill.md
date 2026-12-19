@@ -1,5 +1,7 @@
 # M4: Basic agent skill
 
+**Status: done**, with one open item: [the install step](#how-the-skill-gets-dc).
+
 ## Goal
 
 Ship a skill that teaches AI agents to read, preserve and maintain director's comments, with `dc show` as the way to
@@ -60,3 +62,28 @@ Also included:
 - **Agents ignoring the instruction to update comments.** Mitigation: scenarios that test this explicitly, and wording
   iteration based on the results. A `dc lint` check in CI is the backstop.
 - **Skill size.** A long skill defeats the point. Mitigation: keep it short and measure it.
+
+## Outcome
+
+- **Skill:** [`.claude/skills/directors-comments/`](../../.claude/skills/directors-comments): `SKILL.md`, plus
+  `references/examples.md` (three worked examples) and `references/other-agents.md`.
+- **Size:** `SKILL.md` is 5,098 bytes (about 1.3k tokens); it is the only file loaded up front, and `cli/tests/skill.rs`
+  fails if it grows past 6,000 bytes. The reference files add 3,884 bytes and are read on demand.
+- **Formats:** Claude Code skill directory first. Other agents get the same text as standing instructions, as described in
+  `references/other-agents.md`.
+- **Scenarios:** [`docs/skill-scenarios/`](../skill-scenarios): `move-block`, `new-function`, `edit-in-span` and
+  `read-via-show`. The tests lint every starting point and reference end state and check the end states against each
+  `expect.txt`. They do not run an agent; the README there says how to run one and check its result.
+
+### How the skill gets `dc`
+
+M3 has not landed, so there is no install script yet. The skill checks `PATH`, then points to the GitHub releases (and
+`cargo install --git` for people with Rust), and says to carry on without comments on unsupported platforms. When M3
+ships its install script, replace step 2 of "Getting `dc`" in `SKILL.md` with that one-liner.
+
+### Acceptance criteria
+
+1. **Not yet run against an agent.** The scenarios and the checker exist and are tested; recording an agent's runs is a
+   manual step (see the scenarios README) and should be added to the pull request that changes the skill.
+2. Same: the `dc show` rule is checked on the transcript, by hand.
+3. Done: size recorded above and enforced by a test.

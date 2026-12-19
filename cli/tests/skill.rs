@@ -1,0 +1,135 @@
+//! Checks for the agent skill: the scenarios in docs/skill-scenarios and the size of the skill itself.
+//!
+//! The scenarios are lint-clean before and after, and the reference end state meets `expect.txt`. An agent's own
+//! result is checked with `DC_SCENARIO=<name> DC_SCENARIO_RESULT=<dir> cargo test --test skill result`.
+
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn scenarios() -> PathBuf {
+    repo().join("docs/skill-scenarios")
+}
+
+fn skill_dir() -> PathBuf {
+    repo().join(".claude/skills/directors-comments")
+}
+
+fn scenario_names() -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(scenarios())
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert!(!names.is_empty(), "no scenarios found");
+    names
+}
+
+/// Problems `dc lint` reports in `dir` (errors and warnings); empty when the directory is clean.
+fn lint_problems(dir: &Path) -> Vec<String> {
+    let out = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint", "--format", "json"]).current_dir(dir).output().unwrap();
+    let json: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("dc lint in {} gave no JSON ({e}): {}", dir.display(), String::from_utf8_lossy(&out.stderr)));
+    json["diagnostics"].as_array().unwrap().iter().map(|d| d.to_string()).collect()
+}
+
+/// Applies the directives of an `expect.txt` to the repository in `dir`; returns the violations.
+fn check_expectations(expect: &str, dir: &Path) -> Vec<String> {
+    let mut violations = Vec::new();
+    for (n, line) in expect.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (directive, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let (path, text) = rest.split_once(' ').unwrap_or((rest, ""));
+        let file = dir.join(path);
+        let content = fs::read_to_string(&file).ok();
+        let fail = |why: &str| format!("expect.txt:{}: {line}: {why}", n + 1);
+        match (directive, content) {
+            ("absent", None) => {}
+            ("absent", Some(_)) => violations.push(fail("file exists")),
+            (_, None) => violations.push(fail("file is missing")),
+            ("must-contain", Some(c)) if !c.contains(text) => violations.push(fail("text not found")),
+            ("must-not-contain", Some(c)) if c.contains(text) => violations.push(fail("text found")),
+            ("count", Some(c)) => {
+                let (count, text) = text.split_once(' ').unwrap_or((text, ""));
+                let want: usize = count.parse().unwrap_or_else(|_| panic!("expect.txt:{}: bad count", n + 1));
+                let got = c.matches(text).count();
+                if got != want {
+                    violations.push(fail(&format!("found {got} times, want {want}")));
+                }
+            }
+            ("must-contain" | "must-not-contain", Some(_)) => {}
+            (other, Some(_)) => panic!("expect.txt:{}: unknown directive {other}", n + 1),
+        }
+    }
+    violations
+}
+
+#[test]
+fn scenarios_are_complete() {
+    for name in scenario_names() {
+        for part in ["task.md", "expect.txt", "before", "after"] {
+            assert!(scenarios().join(&name).join(part).exists(), "{name} lacks {part}");
+        }
+    }
+}
+
+#[test]
+fn scenario_starting_points_are_lint_clean() {
+    for name in scenario_names() {
+        let problems = lint_problems(&scenarios().join(&name).join("before"));
+        assert!(problems.is_empty(), "{name}/before: {problems:?}");
+    }
+}
+
+#[test]
+fn scenario_end_states_meet_expectations() {
+    for name in scenario_names() {
+        let dir = scenarios().join(&name);
+        let problems = lint_problems(&dir.join("after"));
+        assert!(problems.is_empty(), "{name}/after: {problems:?}");
+        let violations = check_expectations(&fs::read_to_string(dir.join("expect.txt")).unwrap(), &dir.join("after"));
+        assert!(violations.is_empty(), "{name}/after: {violations:#?}");
+    }
+}
+
+#[test]
+fn checker_rejects_a_broken_end_state() {
+    // The unmodified starting point of `edit-in-span` still says 5 seconds, so it must fail its own expectations.
+    let dir = scenarios().join("edit-in-span");
+    let violations = check_expectations(&fs::read_to_string(dir.join("expect.txt")).unwrap(), &dir.join("before"));
+    assert!(!violations.is_empty());
+}
+
+/// Checks an agent's result: `DC_SCENARIO=<name> DC_SCENARIO_RESULT=<dir>`. Does nothing when they are not set.
+#[test]
+fn result() {
+    let (Ok(name), Ok(result)) = (std::env::var("DC_SCENARIO"), std::env::var("DC_SCENARIO_RESULT")) else {
+        return;
+    };
+    let result = PathBuf::from(result);
+    let problems = lint_problems(&result);
+    assert!(problems.is_empty(), "dc lint: {problems:?}");
+    let expect = fs::read_to_string(scenarios().join(&name).join("expect.txt")).unwrap();
+    let violations = check_expectations(&expect, &result);
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
+/// SKILL.md is loaded into the agent's context whenever the skill applies, so it has a budget. The reference files are
+/// read on demand and are only reported.
+#[test]
+fn skill_stays_small() {
+    const SKILL_BUDGET: u64 = 6_000;
+    let skill = fs::metadata(skill_dir().join("SKILL.md")).unwrap().len();
+    let references: u64 = fs::read_dir(skill_dir().join("references")).unwrap().map(|e| e.unwrap().metadata().unwrap().len()).sum();
+    println!("SKILL.md: {skill} bytes; references: {references} bytes");
+    assert!(skill <= SKILL_BUDGET, "SKILL.md is {skill} bytes, budget {SKILL_BUDGET}: move detail to references/");
+}

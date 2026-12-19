@@ -1,0 +1,5 @@
+server: |
+  Builds the HTTP server.
+
+  The read timeout is 30 seconds because the upstream became slower. Upstream clients retry after 10 seconds, so a slow
+  request can now overlap its own retry: handlers must be idempotent.
