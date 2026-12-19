@@ -1,7 +1,7 @@
 # Every CLI dependency and runtime of this repository is pinned here.
 # `mise install` provisions them; CI uses the same file.
 # pre-commit runs the checks in .pre-commit-config.yaml before each commit (`mise run hooks:install`).
-# gh is for pull requests and CI checks. Node.js is for the VS Code extension (milestone 2).
+# gh is for pull requests and CI checks. Node.js is for the VS Code extension in extension/.
 
 [tools]
 gh = "2.104.0"
@@ -44,9 +44,38 @@ description = "Check formatting and run clippy"
 dir = "cli"
 run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
 
+[tasks."ext:install"]
+description = "Install the VS Code extension's npm dependencies from the lockfile"
+dir = "extension"
+run = "npm ci"
+
+[tasks."ext:lint"]
+description = "Type-check the VS Code extension"
+dir = "extension"
+depends = ["ext:install"]
+run = "npm run typecheck"
+
+[tasks."ext:test"]
+description = "Test the VS Code extension (uses cli/target/debug/dc when built, for the real-binary tests)"
+dir = "extension"
+depends = ["ext:install"]
+run = "npm test"
+
+[tasks."ext:build"]
+description = "Bundle the VS Code extension into extension/out"
+dir = "extension"
+depends = ["ext:install"]
+run = "npm run build"
+
+[tasks."ext:package"]
+description = "Build extension/directors-comment-<version>.vsix"
+dir = "extension"
+depends = ["ext:build"]
+run = "npm run package"
+
 [tasks.check]
 description = "Everything CI runs"
-depends = ["lint", "test"]
+depends = ["lint", "test", "ext:lint", "ext:test", "ext:build"]
 
 [tasks."hooks:install"]
 description = "Install the git pre-commit hook"

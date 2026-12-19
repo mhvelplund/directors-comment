@@ -15,6 +15,23 @@ fn dc(dir: &str, args: &[&str]) -> (i32, String, String) {
     (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
 }
 
+/// Like `dc`, but feeds `input` on stdin.
+fn dc_stdin(dir: &str, args: &[&str], input: &str) -> (i32, String, String) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dc"))
+        .args(args)
+        .current_dir(fixtures().join(dir))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
+}
+
 fn show(dir: &str, target: &str, extra: &[&str]) -> Value {
     let mut args = vec!["show", target];
     args.extend(extra);
@@ -242,4 +259,49 @@ fn lint_of_one_source_file_still_reports_a_broken_sidecar() {
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(o.status.code(), Some(1), "{out}");
     assert!(out.contains(".e.py.dc.yaml:1:1: error[bad-sidecar]"), "{out}");
+}
+
+#[test]
+fn show_stdin_uses_the_unsaved_text_not_the_disk() {
+    // On disk, `<dc 0>` spans lines 10-15; the buffer moves it down by two lines.
+    let disk = std::fs::read_to_string(fixtures().join("spec/src/main.go")).unwrap();
+    let buffer = format!("// added\n// added\n{disk}");
+    let (code, out, err) = dc_stdin("spec", &["show", "src/main.go:12", "--stdin"], &buffer);
+    assert_eq!(code, 0, "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(ids(&v), vec!["0"]);
+    assert_eq!(v["comments"][0]["startLine"], 12);
+    assert_eq!(v["comments"][0]["endLine"], 17);
+    assert_eq!(v["comments"][0]["source"], "src/.main.go.dc.yaml");
+}
+
+#[test]
+fn lint_stdin_reports_errors_in_the_buffer() {
+    let (code, out, err) =
+        dc_stdin("spec", &["lint", "--format", "json", "--stdin-filename", "src/main.go"], "package main\n// <dc 0>\nfunc main() {}\n");
+    assert_eq!(code, 1, "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["summary"]["errors"], 1);
+    assert_eq!(v["diagnostics"][0]["file"], "src/main.go");
+    assert_eq!(v["diagnostics"][0]["line"], 2);
+}
+
+#[test]
+fn lint_stdin_of_the_unmodified_file_is_clean_and_needs_no_file_on_disk() {
+    let disk = std::fs::read_to_string(fixtures().join("spec/src/main.go")).unwrap();
+    let (code, _, err) = dc_stdin("spec", &["lint", "--stdin-filename", "src/main.go"], &disk);
+    assert_eq!(code, 0, "{err}");
+    // A buffer that was never saved: no such file, so no sidecar, so only warnings.
+    let (code, out, _) =
+        dc_stdin("spec", &["lint", "--format", "json", "--stdin-filename", "src/new.go"], "package x\n// <dc a/>\nvar y int\n");
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["diagnostics"][0]["code"], "missing-comment");
+}
+
+#[test]
+fn lint_stdin_filename_rejects_paths() {
+    let (code, _, err) = dc_stdin("spec", &["lint", "--stdin-filename", "a.go", "src"], "");
+    assert_eq!(code, 2);
+    assert!(err.contains("cannot be combined"));
 }

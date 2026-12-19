@@ -1,0 +1,77 @@
+{
+  "name": "directors-comment",
+  "displayName": "Director's Comments",
+  "description": "See and navigate director's comments (dc anchors and YAML sidecars) in VS Code.",
+  "version": "0.1.0",
+  "publisher": "mhvelplund",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "main": "./out/extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "directorsComments", "title": "Director's Comments", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "directorsComments": [
+        { "type": "webview", "id": "dc.panel", "name": "Comments", "when": "config.dc.panel.enabled" }
+      ]
+    },
+    "commands": [
+      { "command": "dc.goToComment", "title": "Director's Comments: Go to Comment" },
+      { "command": "dc.insertAnchor", "title": "Director's Comments: Insert Anchor" }
+    ],
+    "configuration": {
+      "title": "Director's Comments",
+      "properties": {
+        "dc.path": {
+          "type": "string",
+          "default": "dc",
+          "description": "Path to the dc executable. The default finds it on PATH."
+        },
+        "dc.debounceMs": {
+          "type": "number",
+          "default": 250,
+          "minimum": 0,
+          "description": "Delay in milliseconds after an edit or cursor move before dc runs."
+        },
+        "dc.panel.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the side panel with the comments covering the cursor."
+        },
+        "dc.gitRoot": {
+          "type": "boolean",
+          "default": false,
+          "description": "Pass --git-root to dc: a directory containing .git also ends the sidecar search."
+        }
+      }
+    },
+    "yamlValidation": [
+      { "fileMatch": "**/.*.dc.yaml", "url": "./schema/file-sidecar.schema.json" },
+      { "fileMatch": "**/.dc.yaml", "url": "./schema/dir-sidecar.schema.json" }
+    ]
+  },
+  "scripts": {
+    "build": "node build.mjs --minify",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/",
+    "package": "vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "markdown-it": "^14.1.0"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
+}
