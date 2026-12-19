@@ -1,0 +1,15 @@
+[package]
+name = "dc-scan"
+version.workspace = true
+edition = "2024"
+rust-version = "1.88"
+description = "Tree-sitter scanning helpers shared by the dc language delegates"
+license = "MIT"
+publish = false
+
+[dependencies]
+dc-protocol = { path = "../dc-protocol" }
+tree-sitter = "0.27"
+
+[dev-dependencies]
+tree-sitter-rust = "0.24"

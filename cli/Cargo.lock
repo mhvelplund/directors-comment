@@ -122,6 +122,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dc-scan"
+version = "0.3.0"
+dependencies = [
+ "dc-protocol",
+ "tree-sitter",
+ "tree-sitter-rust",
+]
+
+[[package]]
 name = "email_address"
 version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
