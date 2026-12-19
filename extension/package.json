@@ -70,7 +70,7 @@
     "@types/markdown-it": "^14.1.2",
     "@types/node": "^24.0.0",
     "@types/vscode": "^1.90.0",
-    "@vscode/vsce": "^3.6.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.25.0",
     "typescript": "^5.9.0"
   }
