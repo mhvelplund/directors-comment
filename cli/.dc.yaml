@@ -109,6 +109,16 @@
     Findings are sorted by file, line, column and severity (errors first), and duplicates are
     removed, which is how the same broken sidecar reported from two angles shows up once. A path
     that does not exist is an Err, not a finding.
+  "5e0c1d52-6d8a-4b57-9a0e-3c1f7b2d8a41": |
+    Lints one source file from text the caller supplies instead of from disk.
+
+    This is how an editor checks an unsaved buffer. The file is checked as if explicitly named, so an
+    unsupported type is reported, but nothing is read from disk for the source itself. Sidecars are
+    still resolved from the real path, so the file need not exist yet.
+  "9b4a7e13-2c58-4f0d-8d6b-71a3e5c90f24": |
+    Sorts findings by file, line, column and severity (errors first) and drops duplicates.
+
+    Shared by directory linting and buffer linting so both report in the same order.
   "6e1affe9-3438-4494-89a6-96bce2c8b5c0": |
     Collects every file below a directory, in a stable order.
 
@@ -184,6 +194,8 @@
     Dispatches `show` and `lint`, prints the version for -V, and prints usage for -h. With no
     arguments at all it prints usage and exits 2, because that is a usage error; with an explicit
     help flag it exits 0. Any other command is a usage error.
+  "2f6d0a8c-71b3-4e95-b0d4-5a9c3e8f1b76": |
+    Reads all of standard input as bytes, for `--stdin` and `--stdin-filename`.
   "b6b56535-b2d6-47b3-be64-6db21dcde053": |
     Prints an error message plus the usage text to stderr and returns exit code 2.
 
@@ -191,14 +203,14 @@
   "d77bf0ba-2cfc-4673-b122-7ea4c25112ae": |
     Parses `dc show` arguments, runs it, and prints the JSON result.
 
-    Accepts one `<file>:<line>` target and `--git-root`. Unknown options and extra targets are usage
+    Accepts one `<file>:<line>` target, `--git-root` and `--stdin` (use stdin as the file's text, which must be UTF-8). Unknown options and extra targets are usage
     errors. A failure from show (unreadable file, unsupported type, bad line) is printed to stderr
     with exit code 2. On success the JSON goes to stdout and the exit code is 0.
   "818cf43f-2eaf-4dfd-b588-3250a91a2dda": |
     Parses `dc lint` arguments, runs the linter, and prints its report.
 
-    Accepts paths (default `.`), `--git-root` and `--format text|json` in both the spaced and `=`
-    forms. Text goes to stdout with a summary count on stderr, so piping the findings stays clean;
+    Accepts paths (default `.`), `--git-root`, `--stdin-filename <file>` (lint stdin as that file; no
+    paths allowed) and `--format text|json` in both the spaced and `=` forms. Text goes to stdout with a summary count on stderr, so piping the findings stays clean;
     JSON carries the summary inside. The exit code comes from lint::exit_code, and a path that does
     not exist is a usage-style error with code 2.
 

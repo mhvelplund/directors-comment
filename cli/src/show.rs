@@ -20,10 +20,13 @@ pub fn parse_target(t: &str) -> Result<(&str, usize), String> {
 // </dc 7a402655-c4ef-48fa-94b7-40be211df40e>
 
 // <dc 6bc51ff6-d125-4a1a-900b-99ab0ba3061c>
-pub fn show(target: &str, git_root: bool) -> Result<Value, String> {
+pub fn show(target: &str, git_root: bool, buffer: Option<String>) -> Result<Value, String> {
     let (file, line) = parse_target(target)?;
     let path = abs(Path::new(file));
-    let src = std::fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
+    let src = match buffer {
+        Some(b) => b,
+        None => std::fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?,
+    };
     let scan = scan::scan(&path, &src).map_err(|e| match e {
         ScanError::Unsupported => format!("{file}: unsupported file type (no grammar and no fallback entry)"),
         ScanError::Grammar(why) => format!("{file}: {why}"),

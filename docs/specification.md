@@ -395,6 +395,12 @@ The output of `dc show` is JSON on stdout. Problems that stop it from answering 
 Lines and columns are 1-based, and a column counts characters (Unicode scalar values), not bytes or UTF-16 units, as in
 `rustc` messages. A tab counts as one character. An editor integration converts to its own unit.
 
+`dc show <file>:<line> --stdin` and `dc lint [--format text|json] --stdin-filename <file>` take the source text from stdin
+instead of reading it from disk, so an editor can check an unsaved buffer. Everything else is unchanged: the file name
+decides the language and where sidecars are looked up, and sidecars are read from disk. The file need not exist yet.
+`--stdin-filename` replaces the paths, so it cannot be combined with them, and it checks only that one source file. The
+stdin text must be UTF-8 for `dc show`, and `dc lint` reports it as `not-utf8` otherwise.
+
 The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. The
 JSON format prints `{"schemaVersion": 1, "diagnostics": [...], "summary": {"errors": n, "warnings": n}}`, where each
 diagnostic has `file`, `line`, `column`, `severity`, `code` and `message`.

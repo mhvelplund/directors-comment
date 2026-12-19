@@ -53,12 +53,25 @@ pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
     let (sidecars, sources): (Vec<_>, Vec<_>) =
         files.into_iter().partition(|(p, _)| p.file_name().is_some_and(|n| crate::lang::is_sidecar_name(&n.to_string_lossy())));
     for (p, explicit) in &sources {
-        l.source(p, *explicit);
+        l.source(p, *explicit, None);
     }
     for (p, _) in &sidecars {
         l.sidecar(p);
     }
-    let mut f = l.findings;
+    Ok(finish(l.findings))
+}
+// </dc ef29f317-fab6-4d7c-8016-ee15ba0135d9>
+
+// <dc 5e0c1d52-6d8a-4b57-9a0e-3c1f7b2d8a41>
+pub fn lint_buffer(file: &str, bytes: Vec<u8>, git_root: bool) -> Vec<Finding> {
+    let mut l = Linter { resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
+    l.source(&abs(Path::new(file)), true, Some(bytes));
+    finish(l.findings)
+}
+// </dc 5e0c1d52-6d8a-4b57-9a0e-3c1f7b2d8a41>
+
+// <dc 9b4a7e13-2c58-4f0d-8d6b-71a3e5c90f24>
+fn finish(mut f: Vec<Finding>) -> Vec<Finding> {
     f.sort_by(|a, b| {
         (&a.file, a.line, a.col, a.severity != Severity::Error, a.code).cmp(&(
             &b.file,
@@ -69,9 +82,9 @@ pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
         ))
     });
     f.dedup();
-    Ok(f)
+    f
 }
-// </dc ef29f317-fab6-4d7c-8016-ee15ba0135d9>
+// </dc 9b4a7e13-2c58-4f0d-8d6b-71a3e5c90f24>
 
 // <dc 6e1affe9-3438-4494-89a6-96bce2c8b5c0>
 fn walk(dir: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
@@ -100,13 +113,17 @@ impl Linter {
     // </dc 6af0634c-94d8-43da-b0e5-9838d5bb96ea>
 
     // <dc 3faa0a0d-487e-482f-9222-9f9e85d0273f>
-    fn source(&mut self, path: &Path, explicit: bool) {
+    fn source(&mut self, path: &Path, explicit: bool, buffer: Option<Vec<u8>>) {
         // Do not read files we have no tokenizer for (binaries, large assets) just to ignore them.
         if !explicit && !crate::lang::detect(path).is_supported() {
             self.ids.insert(path.to_path_buf(), None);
             return;
         }
-        let bytes = match std::fs::read(path) {
+        let read = match buffer {
+            Some(b) => Ok(b),
+            None => std::fs::read(path),
+        };
+        let bytes = match read {
             Ok(b) => b,
             Err(e) => {
                 self.ids.insert(path.to_path_buf(), None);
