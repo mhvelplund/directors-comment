@@ -673,6 +673,8 @@ fn lang_wins_over_language_id() {
     let args = ["show", "--language-id", "python", "--lang", "rust", "x.txt:2"];
     let (code, out, err) = output(dc_cmd().args(args).current_dir(&dir));
     assert_eq!(code, 0, "{out}{err}");
+    // Only the Rust delegate reads `//` comments, so the anchor shows which language was used.
+    assert_eq!(ids(&serde_json::from_str(&out).unwrap()), vec!["a"], "{out}");
 }
 
 #[test]
