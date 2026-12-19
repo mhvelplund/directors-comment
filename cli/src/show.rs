@@ -2,7 +2,7 @@
 
 use crate::doc::{self, Doc};
 use crate::resolve::{Resolver, hits};
-use crate::scan::{self, ScanError};
+use crate::scan::{self, Ctx, DelegateInfo, ScanError};
 use crate::util::{abs, display, summary};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -19,24 +19,56 @@ pub fn parse_target(t: &str) -> Result<(&str, usize), String> {
 }
 // </dc 7a402655-c4ef-48fa-94b7-40be211df40e>
 
+/// Why `dc show` could not answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowError {
+    pub message: String,
+    /// Set when a delegate was missing or failed: `missing-delegate` or `delegate-failed`.
+    pub code: Option<&'static str>,
+    /// For `missing-delegate`: what to install. Boxed to keep the error small.
+    pub delegate: Option<Box<DelegateInfo>>,
+}
+
+impl From<String> for ShowError {
+    fn from(message: String) -> ShowError {
+        ShowError { message, code: None, delegate: None }
+    }
+}
+
+impl ShowError {
+    // <dc 8c4d1e2f-7b3a-4f95-9d60-e2a5b7c10f48>
+    /// The stdout document for a delegate problem, so tools can tell it from an ordinary failure; `None` otherwise.
+    pub fn to_json(&self) -> Option<Value> {
+        let code = self.code?;
+        let mut error = json!({ "code": code, "message": self.message });
+        if let Some(info) = &self.delegate {
+            error["delegate"] = json!(info);
+        }
+        Some(json!({ "schemaVersion": crate::FORMAT_VERSION, "error": error }))
+    }
+    // </dc 8c4d1e2f-7b3a-4f95-9d60-e2a5b7c10f48>
+}
+
+// <dc 1e7a5f3c-04b9-4d28-8c6e-b3f29a0d5e71>
+fn scan_error(file: &str, e: ScanError) -> ShowError {
+    let (code, message, delegate) = e.describe();
+    let delegate_problem = matches!(e, ScanError::Delegate(_));
+    ShowError { message: format!("{file}: {message}"), code: delegate_problem.then_some(code), delegate: delegate.map(Box::new) }
+}
+// </dc 1e7a5f3c-04b9-4d28-8c6e-b3f29a0d5e71>
+
 // <dc 6bc51ff6-d125-4a1a-900b-99ab0ba3061c>
-pub fn show(target: &str, git_root: bool, buffer: Option<String>) -> Result<Value, String> {
+pub fn show(ctx: &mut Ctx, target: &str, git_root: bool, buffer: Option<String>) -> Result<Value, ShowError> {
     let (file, line) = parse_target(target)?;
     let path = abs(Path::new(file));
     let src = match buffer {
         Some(b) => b,
         None => std::fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?,
     };
-    let scan = scan::scan(&path, &src).map_err(|e| match e {
-        ScanError::Unsupported => format!("{file}: unsupported file type (no grammar and no fallback entry)"),
-        ScanError::Grammar(why) => format!("{file}: {why}"),
-    })?;
+    let scan = scan::scan(ctx, &path, &src, None).map_err(|e| scan_error(file, e))?;
     let doc: Doc = doc::analyze(&scan);
 
     let mut warnings: Vec<String> = Vec::new();
-    if scan.fallback {
-        warnings.push("scanned with the fallback delimiter table (no grammar for this file type); text that looks like a comment inside a string is not told apart".into());
-    }
     if scan.parse_errors {
         warnings.push("the file did not parse cleanly; comments were still read".into());
     }

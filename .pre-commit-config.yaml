@@ -5,22 +5,25 @@ repos:
     hooks:
       - id: cargo-fmt
         name: cargo fmt --check
-        entry: mise exec -- cargo fmt --manifest-path cli/Cargo.toml --check
+        entry: mise exec -- cargo fmt --manifest-path cli/Cargo.toml --all --check
         language: system
         files: ^cli/.*\.rs$
         pass_filenames: false
 
       - id: cargo-clippy
         name: cargo clippy
-        entry: mise exec -- cargo clippy --manifest-path cli/Cargo.toml --all-targets -- -D warnings
+        entry: mise exec -- cargo clippy --manifest-path cli/Cargo.toml --workspace --all-targets -- -D warnings
         language: system
         files: ^cli/.*\.rs$
         pass_filenames: false
 
-      # Exit code 1 means dc lint found errors; warnings do not fail the hook.
+      # Exit code 1 means dc lint found errors; warnings do not fail the hook. dc reads comments through the language
+      # delegates, so the whole workspace is built first and DC_DELEGATE_DIR points at it.
       - id: dc-lint
         name: dc lint cli/src
-        entry: mise exec -- cargo run -q --manifest-path cli/Cargo.toml -- lint cli/src
+        entry: >-
+          mise exec -- bash -c 'cargo build -q --workspace --manifest-path cli/Cargo.toml &&
+          DC_DELEGATE_DIR=cli/target/debug cargo run -q --manifest-path cli/Cargo.toml -- lint cli/src'
         language: system
         files: ^cli/src/
         pass_filenames: false

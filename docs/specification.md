@@ -332,6 +332,9 @@ in Rust (see [Reference implementation](#reference-implementation-build-and-size
 - `dc lint [path...]` reports the syntax and consistency errors listed in this spec, and exits non-zero if any are
   found.
 
+Both read a file's comments through its language delegate, an executable `dc-<language>` that `dc` looks for in the
+directories listed in `DC_DELEGATE_DIR` and then on `PATH`.
+
 Proposed output shape for `dc show src/main.go:13`, using the Go example above. A point anchor's range is the one line
 it targets, and a span's range runs from its opening tag to its closing tag:
 
@@ -409,7 +412,7 @@ diagnostic has `file`, `line`, `column`, `severity`, `code` and `message`.
 |-----------|-------------------------------------------------------------------------------|
 | 0         | Success. For `dc lint`: no errors (warnings do not count).                    |
 | 1         | `dc lint` found errors.                                                       |
-| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) it has no supported tokenizer. `dc lint` still reports its other findings before exiting. |
+| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) no language handles it, or its language delegate is missing (`missing-delegate`) or failed (`delegate-failed`). `dc lint` still reports its other findings before exiting. For a delegate problem `dc show` also prints `{"schemaVersion": 1, "error": {"code", "message", "delegate"}}` on stdout, where `delegate` (missing delegates only) has `name`, `language`, `version`, `asset` and `url`; a `dc lint` diagnostic carries the same `delegate` object. |
 
 #### Reference implementation: build and size
 

@@ -2,24 +2,50 @@
 //! examples in docs/specification.md.
 
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const EXE: &str = std::env::consts::EXE_SUFFIX;
 
 fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
+/// The directory cargo built `dc` into, where `cargo build --workspace` also puts every delegate.
+fn bin_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_dc")).parent().unwrap().to_path_buf()
+}
+
+/// A `dc` command that finds the delegates built next to it.
+fn dc_cmd() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_dc"));
+    c.env("DC_DELEGATE_DIR", bin_dir());
+    c
+}
+
+fn output(c: &mut Command) -> (i32, String, String) {
+    let out = c.output().unwrap();
+    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
+}
+
 /// Runs `dc` inside a fixture directory. Returns (exit code, stdout, stderr).
 fn dc(dir: &str, args: &[&str]) -> (i32, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_dc")).args(args).current_dir(fixtures().join(dir)).output().unwrap();
-    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
+    output(dc_cmd().args(args).current_dir(fixtures().join(dir)))
+}
+
+/// A fresh, empty temporary directory for one test.
+fn tmp(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("dc-it-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
 }
 
 /// Like `dc`, but feeds `input` on stdin.
 fn dc_stdin(dir: &str, args: &[&str], input: &str) -> (i32, String, String) {
     use std::io::Write;
     use std::process::Stdio;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_dc"))
+    let mut child = dc_cmd()
         .args(args)
         .current_dir(fixtures().join(dir))
         .stdin(Stdio::piped())
@@ -72,11 +98,12 @@ fn show_returns_only_what_covers_the_line() {
 }
 
 #[test]
-fn show_overlapping_spans_in_the_fallback_and_reports_it() {
+fn show_overlapping_spans_without_a_fallback_warning() {
     let v = show("spec", "overlap.py:5", &[]);
     assert_eq!(ids(&v), vec!["gamma", "beta"]);
     assert_eq!(v["comments"][0]["source"], ".dc.yaml");
-    assert!(v["warnings"][0].as_str().unwrap().contains("fallback"));
+    let warnings = v["warnings"].as_array().unwrap();
+    assert!(warnings.iter().all(|w| !w.as_str().unwrap().contains("fallback")), "{warnings:?}");
     assert_eq!(ids(&show("spec", "overlap.py:3", &[])), vec!["alpha", "beta"]);
 }
 
@@ -132,8 +159,8 @@ fn show_errors_exit_2() {
 fn lint_clean_fixture_passes() {
     let (code, out, _) = dc("spec", &["lint"]);
     assert_eq!(code, 0, "{out}");
-    // Only the fallback notices: no errors.
     assert!(!out.contains("error["), "{out}");
+    assert!(!out.contains("fallback"), "{out}");
 }
 
 #[test]
@@ -183,7 +210,7 @@ fn lint_warns_about_anchors_without_comments() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("x.py"), "# <dc a/>\nx = 1\n").unwrap();
     let (code, out, _) = {
-        let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&dir).output().unwrap();
+        let o = dc_cmd().args(["lint"]).current_dir(&dir).output().unwrap();
         (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string(), ())
     };
     assert_eq!(code, 0);
@@ -196,13 +223,13 @@ fn lint_exits_2_for_files_that_are_not_utf8_and_still_checks_the_rest() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.py"), b"# first\n# caf\xe9\nx = 1\n").unwrap();
     std::fs::write(dir.join("b.py"), "# <dc open>\nx = 1\n").unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&dir).output().unwrap();
+    let o = dc_cmd().args(["lint"]).current_dir(&dir).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout);
     assert_eq!(o.status.code(), Some(2), "{out}");
     assert!(out.contains("a.py:2:1: error[not-utf8]"), "{out}");
     assert!(out.contains("b.py:1:1: error[unclosed-span]"), "{out}");
     // `dc show` refuses such a file too.
-    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["show", "a.py:3"]).current_dir(&dir).output().unwrap();
+    let o = dc_cmd().args(["show", "a.py:3"]).current_dir(&dir).output().unwrap();
     assert_eq!(o.status.code(), Some(2));
 }
 
@@ -212,7 +239,7 @@ fn diagnostic_columns_count_characters_not_bytes() {
     std::fs::create_dir_all(&dir).unwrap();
     // "é = 1  " is 7 characters but 8 bytes, so the comment starts at column 8.
     std::fs::write(dir.join("c.py"), "\u{e9} = 1  # <dc a>\n").unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&dir).output().unwrap();
+    let o = dc_cmd().args(["lint"]).current_dir(&dir).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout);
     assert!(out.contains("c.py:1:8: error[unclosed-span]"), "{out}");
 }
@@ -229,7 +256,7 @@ fn lint_skips_target_only_next_to_a_cargo_or_maven_project() {
             std::fs::write(root.join(f), "").unwrap();
         }
     }
-    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&root).output().unwrap();
+    let o = dc_cmd().args(["lint"]).current_dir(&root).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout);
     assert!(out.contains("plain/target/x.py:1:1: error[unclosed-span]"), "{out}");
     assert!(!out.contains("cargo/target") && !out.contains("maven/target"), "{out}");
@@ -254,7 +281,7 @@ fn lint_of_one_source_file_still_reports_a_broken_sidecar() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("e.py"), "# <dc a/>\nx = 1\n").unwrap();
     std::fs::write(dir.join(".e.py.dc.yaml"), "a: [\n").unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint", "e.py"]).current_dir(&dir).output().unwrap();
+    let o = dc_cmd().args(["lint", "e.py"]).current_dir(&dir).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout);
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(o.status.code(), Some(1), "{out}");
@@ -311,4 +338,207 @@ fn version_reports_package_and_format_versions() {
     let (code, out, _) = dc("spec", &["--version"]);
     assert_eq!(code, 0);
     assert_eq!(out.trim(), format!("dc {} (format {})", env!("CARGO_PKG_VERSION"), dc::FORMAT_VERSION));
+}
+
+/// The target triple `dc` was built for, as its build script captured it.
+const TARGET: &str = env!("DC_TARGET");
+
+/// A `dc` command that finds no delegate at all: an empty delegate directory and no `PATH`.
+fn dc_without_delegates(empty: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_dc"));
+    c.env("DC_DELEGATE_DIR", empty).env("PATH", "");
+    c
+}
+
+#[test]
+fn lint_without_delegate_reports_missing_per_file_and_exits_2() {
+    let empty = tmp("no-delegates");
+    let (code, out, err) =
+        output(dc_without_delegates(&empty).args(["lint", "--format", "json"]).current_dir(fixtures().join("delegates/two-rust-files")));
+    assert_eq!(code, 2, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let diags = v["diagnostics"].as_array().unwrap();
+    let missing: Vec<&Value> = diags.iter().filter(|d| d["code"] == "missing-delegate").collect();
+    assert_eq!(missing.iter().map(|d| d["file"].as_str().unwrap()).collect::<Vec<_>>(), vec!["a.rs", "b.rs"], "{out}");
+    let suffix = if TARGET.contains("windows") { ".exe" } else { "" };
+    for d in &missing {
+        assert_eq!(d["severity"], "error");
+        let info = &d["delegate"];
+        assert_eq!(info["name"], "dc-rust");
+        assert_eq!(info["language"], "rust");
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(info["asset"], format!("dc-rust-{TARGET}{suffix}"));
+        let url = format!(
+            "https://github.com/mhvelplund/directors-comment/releases/download/v{}/dc-rust-{TARGET}{suffix}",
+            env!("CARGO_PKG_VERSION")
+        );
+        assert_eq!(info["url"], url);
+        assert!(d["message"].as_str().unwrap().contains("dc-rust"), "{d}");
+    }
+    assert_eq!(v["summary"]["errors"], 2, "{out}");
+    // The sidecars are still checked: the per-directory one has unknown metadata. Their entries are not reported as
+    // unanchored, because the sources could not be read, which is not the same as having no anchors.
+    assert!(diags.iter().any(|d| d["code"] == "unknown-metadata" && d["file"] == ".dc.yaml"), "{out}");
+    assert!(!out.contains("unanchored-entry") && !out.contains("missing-comment"), "{out}");
+    // Other diagnostics carry no delegate object.
+    assert!(diags.iter().filter(|d| d["code"] != "missing-delegate").all(|d| d.get("delegate").is_none()), "{out}");
+}
+
+#[test]
+fn lint_text_without_delegate_prints_the_install_url() {
+    let empty = tmp("no-delegates-text");
+    let (code, out, _) =
+        output(dc_without_delegates(&empty).args(["lint", "a.rs"]).current_dir(fixtures().join("delegates/two-rust-files")));
+    assert_eq!(code, 2, "{out}");
+    let mut lines = out.lines();
+    assert!(lines.next().unwrap().starts_with("a.rs:1:1: error[missing-delegate]: "), "{out}");
+    let install = lines.next().unwrap();
+    assert!(install.starts_with("install: https://github.com/mhvelplund/directors-comment/releases/download/v"), "{out}");
+    assert!(install.ends_with(&format!("dc-rust-{TARGET}{}", if TARGET.contains("windows") { ".exe" } else { "" })), "{out}");
+}
+
+#[test]
+fn show_without_delegate_exits_2_with_json_error() {
+    let empty = tmp("no-delegates-show");
+    let (code, out, err) =
+        output(dc_without_delegates(&empty).args(["show", "a.rs:2"]).current_dir(fixtures().join("delegates/two-rust-files")));
+    assert_eq!(code, 2, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["schemaVersion"], 1);
+    assert_eq!(v["error"]["code"], "missing-delegate");
+    assert_eq!(v["error"]["delegate"]["name"], "dc-rust");
+    assert!(v["error"]["delegate"]["asset"].as_str().unwrap().contains(TARGET), "{out}");
+    let message = v["error"]["message"].as_str().unwrap();
+    assert!(message.contains("dc-rust"), "{out}");
+    assert!(err.contains(message), "{err}");
+    assert!(v.get("comments").is_none(), "a missing delegate must not look like a file without comments: {out}");
+}
+
+/// Copies the fake delegate into `dir` under the name of the Rust delegate.
+fn fake_rust_delegate(dir: &Path) {
+    let fake = bin_dir().join(format!("dc-fake-delegate{EXE}"));
+    assert!(fake.exists(), "{} is missing: run `cargo build --workspace` first", fake.display());
+    std::fs::copy(fake, dir.join(format!("dc-rust{EXE}"))).unwrap();
+}
+
+#[test]
+fn show_with_a_crashing_delegate_is_delegate_failed() {
+    let dir = tmp("crashing");
+    fake_rust_delegate(&dir);
+    let fixture = fixtures().join("delegates/two-rust-files");
+    let (code, out, err) = output(dc_without_delegates(&dir).env("FAKE_MODE", "exit-early").args(["show", "a.rs:2"]).current_dir(&fixture));
+    assert_eq!(code, 2, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["error"]["code"], "delegate-failed");
+    assert!(v["error"].get("delegate").is_none(), "{out}");
+    assert!(err.contains("dc-rust"), "{err}");
+}
+
+#[test]
+fn every_kind_of_delegate_failure_is_delegate_failed_in_lint() {
+    let dir = tmp("failing");
+    fake_rust_delegate(&dir);
+    let fixture = fixtures().join("delegates/two-rust-files");
+    for mode in ["exit-early", "garbage", "hang", "error-reply", "bad-protocol"] {
+        let (code, out, err) = output(
+            dc_without_delegates(&dir)
+                .env("FAKE_MODE", mode)
+                .env("DC_DELEGATE_TIMEOUT_MS", "2000")
+                .args(["lint", "--format", "json"])
+                .current_dir(&fixture),
+        );
+        assert_eq!(code, 2, "{mode}: {out}{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let failed: Vec<&str> = v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["code"] == "delegate-failed")
+            .map(|d| d["file"].as_str().unwrap())
+            .collect();
+        assert_eq!(failed, vec!["a.rs", "b.rs"], "{mode}: {out}");
+        assert!(!out.contains("unanchored-entry") && !out.contains("missing-comment"), "{mode}: {out}");
+    }
+}
+
+/// A Rust file whose anchors exercise columns: a point anchor below blank and comment lines, a trailing point after
+/// non-ASCII text, a span, and an unclosed span after non-ASCII text (a lint error with a character column).
+const COLUMNS_RS: &str = "// <dc top/>\n\n// note\nfn f() {}\nconst S: &str = \"é日\"; // <dc trail/>\n// <dc span>\nfn g() {\n    1\n}\n// </dc span>\nconst T: &str = \"ü\"; /* <dc open> */\n";
+
+#[test]
+fn bom_and_crlf_give_the_same_columns() {
+    let root = tmp("bom-crlf");
+    let crlf = COLUMNS_RS.replace('\n', "\r\n");
+    let variants = [
+        ("plain", COLUMNS_RS.to_string()),
+        ("crlf", crlf.clone()),
+        ("bom", format!("\u{feff}{COLUMNS_RS}")),
+        ("bom-crlf", format!("\u{feff}{crlf}")),
+    ];
+    let lines = COLUMNS_RS.lines().count();
+    let mut results = Vec::new();
+    for (name, text) in &variants {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("c.rs"), text).unwrap();
+        std::fs::write(dir.join(".c.rs.dc.yaml"), "top: Top\ntrail: Trail\nspan: Span\n").unwrap();
+        let shows: Vec<String> = (1..=lines)
+            .map(|l| {
+                let (code, out, err) = output(dc_cmd().args(["show", &format!("c.rs:{l}")]).current_dir(&dir));
+                assert_eq!(code, 0, "{name}: {err}");
+                out
+            })
+            .collect();
+        let (_, lint, _) = output(dc_cmd().args(["lint", "--format", "json"]).current_dir(&dir));
+        results.push((name, shows, lint));
+    }
+    let (_, plain_shows, plain_lint) = &results[0];
+    // The plain file gives the expected answers, so the comparison below is not between equally wrong outputs.
+    let ids_at =
+        |l: usize| ids(&serde_json::from_str::<Value>(&plain_shows[l - 1]).unwrap()).iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(ids_at(4), vec!["top"]);
+    assert_eq!(ids_at(5), vec!["trail"]);
+    assert_eq!(ids_at(8), vec!["span"]);
+    assert!(ids_at(1).is_empty() && ids_at(2).is_empty());
+    assert_eq!(ids_at(6), vec!["span"]);
+    // `const T: &str = "ü"; ` is 21 characters but 22 bytes.
+    let v: Value = serde_json::from_str(plain_lint).unwrap();
+    let unclosed = v["diagnostics"].as_array().unwrap().iter().find(|d| d["code"] == "unclosed-span").unwrap();
+    assert_eq!((unclosed["line"].as_u64(), unclosed["column"].as_u64()), (Some(11), Some(22)), "{plain_lint}");
+    for (name, shows, lint) in &results[1..] {
+        assert_eq!(shows, plain_shows, "{name}");
+        assert_eq!(lint, plain_lint, "{name}");
+    }
+}
+
+#[test]
+fn unsupported_extension_keeps_phrase() {
+    let dir = tmp("unsupported-phrase");
+    std::fs::write(dir.join("a.json"), "{}\n").unwrap();
+    let (code, out, err) = output(dc_cmd().args(["show", "a.json:1"]).current_dir(&dir));
+    // Not a delegate problem, so nothing on stdout.
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(code, 2);
+    assert!(err.contains("unsupported file type"), "{err}");
+}
+
+#[test]
+fn tree_walk_skips_unknown_endings_silently() {
+    let dir = tmp("walk-unknown");
+    std::fs::write(dir.join("data.json"), "{\"a\": \"<dc x>\"}\n").unwrap();
+    std::fs::write(dir.join("Makefile"), "all:\n\t# <dc x>\n").unwrap();
+    std::fs::write(dir.join("ok.py"), "# <dc a>\nx = 1\n").unwrap();
+    let (code, out, _) = output(dc_cmd().args(["lint"]).current_dir(&dir));
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("ok.py:1:1: error[unclosed-span]"), "{out}");
+    assert!(!out.contains("data.json") && !out.contains("Makefile") && !out.contains("unsupported"), "{out}");
+}
+
+#[test]
+fn explicit_unknown_ending_warns_unsupported() {
+    let dir = tmp("explicit-unknown");
+    std::fs::write(dir.join("data.json"), "{}\n").unwrap();
+    let (code, out, _) = output(dc_cmd().args(["lint", "data.json"]).current_dir(&dir));
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("data.json:1:1: warning[unsupported]: unsupported file type"), "{out}");
 }

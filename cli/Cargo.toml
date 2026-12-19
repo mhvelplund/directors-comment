@@ -20,11 +20,6 @@ dc-protocol = { path = "crates/dc-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml_ng = "0.10"
-tree-sitter = "0.27"
-tree-sitter-go = "0.25"
-tree-sitter-md = { version = "0.5", features = ["parser"] }
-tree-sitter-rust = "0.24"
-tree-sitter-typescript = "0.23"
 
 # Size-oriented release profile from the specification. Measure before adopting
 # further changes: see docs/milestones/m1-format-and-cli.md.

@@ -2,7 +2,7 @@
 
 use crate::doc::{self, Severity};
 use crate::resolve::{Resolver, hits};
-use crate::scan::{self, ScanError};
+use crate::scan::{self, Ctx, DelegateInfo, ScanError};
 use crate::sidecar::{self, Body};
 use crate::util::{abs, display, find_key_line};
 use serde_json::json;
@@ -17,6 +17,8 @@ pub struct Finding {
     pub severity: Severity,
     pub code: &'static str,
     pub message: String,
+    /// For `missing-delegate`: what to install.
+    pub delegate: Option<DelegateInfo>,
 }
 
 /// Directories that are never searched. `target` is only build output next to a
@@ -29,7 +31,8 @@ fn is_build_output(parent: &Path, name: &str) -> bool {
 }
 // </dc d763cea7-37cd-43d4-8ca2-d321993116b9>
 
-struct Linter {
+struct Linter<'a> {
+    ctx: &'a mut Ctx,
     resolver: Resolver,
     findings: Vec<Finding>,
     /// Ids anchored in each source file; `None` if the file cannot be read or scanned.
@@ -37,7 +40,7 @@ struct Linter {
 }
 
 // <dc ef29f317-fab6-4d7c-8016-ee15ba0135d9>
-pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
+pub fn lint(ctx: &mut Ctx, paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
     let mut files: Vec<(PathBuf, bool)> = Vec::new();
     for p in paths {
         let path = abs(Path::new(p));
@@ -49,7 +52,7 @@ pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
             return Err(format!("{p}: no such file or directory"));
         }
     }
-    let mut l = Linter { resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
+    let mut l = Linter { ctx, resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
     let (sidecars, sources): (Vec<_>, Vec<_>) =
         files.into_iter().partition(|(p, _)| p.file_name().is_some_and(|n| crate::lang::is_sidecar_name(&n.to_string_lossy())));
     for (p, explicit) in &sources {
@@ -63,8 +66,8 @@ pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
 // </dc ef29f317-fab6-4d7c-8016-ee15ba0135d9>
 
 // <dc 5e0c1d52-6d8a-4b57-9a0e-3c1f7b2d8a41>
-pub fn lint_buffer(file: &str, bytes: Vec<u8>, git_root: bool) -> Vec<Finding> {
-    let mut l = Linter { resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
+pub fn lint_buffer(ctx: &mut Ctx, file: &str, bytes: Vec<u8>, git_root: bool) -> Vec<Finding> {
+    let mut l = Linter { ctx, resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
     l.source(&abs(Path::new(file)), true, Some(bytes));
     finish(l.findings)
 }
@@ -105,17 +108,30 @@ fn walk(dir: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
 }
 // </dc 6e1affe9-3438-4494-89a6-96bce2c8b5c0>
 
-impl Linter {
+// <dc 4f8b2c61-d903-4e7a-a5b1-6c0e9d3f7a28>
+/// The first line of a file, without reading the rest: enough for the shebang rule.
+fn first_line(path: &Path) -> Option<String> {
+    use std::io::{BufRead, Read};
+    let file = std::fs::File::open(path).ok()?;
+    let mut line = Vec::new();
+    std::io::BufReader::new(file.take(4096)).read_until(b'\n', &mut line).ok()?;
+    let line = String::from_utf8_lossy(&line);
+    Some(line.strip_prefix('\u{feff}').unwrap_or(&line).trim_end().to_string())
+}
+// </dc 4f8b2c61-d903-4e7a-a5b1-6c0e9d3f7a28>
+
+impl Linter<'_> {
     // <dc 6af0634c-94d8-43da-b0e5-9838d5bb96ea>
     fn add(&mut self, file: &Path, line: usize, col: usize, severity: Severity, code: &'static str, message: String) {
-        self.findings.push(Finding { file: display(file), line, col, severity, code, message });
+        self.findings.push(Finding { file: display(file), line, col, severity, code, message, delegate: None });
     }
     // </dc 6af0634c-94d8-43da-b0e5-9838d5bb96ea>
 
     // <dc 3faa0a0d-487e-482f-9222-9f9e85d0273f>
     fn source(&mut self, path: &Path, explicit: bool, buffer: Option<Vec<u8>>) {
-        // Do not read files we have no tokenizer for (binaries, large assets) just to ignore them.
-        if !explicit && !crate::lang::detect(path).is_supported() {
+        // Do not read files no delegate handles (binaries, large assets) just to ignore them. Only a name without a
+        // `.` costs a look at its first line, for the shebang rule.
+        if !explicit && scan::language(&self.ctx.registry, path, || first_line(path)).is_err() {
             self.ids.insert(path.to_path_buf(), None);
             return;
         }
@@ -148,25 +164,17 @@ impl Linter {
                 return;
             }
         };
-        let scan = match scan::scan(path, &src) {
+        let scan = match scan::scan(self.ctx, path, &src, None) {
             Ok(s) => s,
-            Err(ScanError::Unsupported) => {
+            Err(e) => {
                 self.ids.insert(path.to_path_buf(), None);
-                if explicit {
-                    self.add(
-                        path,
-                        1,
-                        1,
-                        Severity::Warning,
-                        "unsupported",
-                        "unsupported file type (no grammar and no fallback entry); not checked".into(),
-                    );
+                let unsupported = matches!(e, ScanError::Unsupported | ScanError::Ambiguous(_));
+                if explicit || !unsupported {
+                    let (code, message, delegate) = e.describe();
+                    let (severity, message) =
+                        if unsupported { (Severity::Warning, format!("{message}; not checked")) } else { (Severity::Error, message) };
+                    self.findings.push(Finding { file: display(path), line: 1, col: 1, severity, code, message, delegate });
                 }
-                return;
-            }
-            Err(ScanError::Grammar(why)) => {
-                self.ids.insert(path.to_path_buf(), None);
-                self.add(path, 1, 1, Severity::Error, "grammar-error", why);
                 return;
             }
         };
@@ -177,16 +185,6 @@ impl Linter {
         }
         if doc.ids.is_empty() && doc.diags.is_empty() {
             return;
-        }
-        if scan.fallback {
-            self.add(
-                path,
-                1,
-                1,
-                Severity::Warning,
-                "fallback-scan",
-                "scanned with the fallback delimiter table (no grammar); strings that look like comments are not told apart".into(),
-            );
         }
         if scan.parse_errors {
             self.add(path, 1, 1, Severity::Warning, "parse-errors", "the file did not parse cleanly; comments were still read".into());
@@ -229,7 +227,8 @@ impl Linter {
     /// Ids anchored in a source file, scanning it if needed.
     fn ids_of(&mut self, path: &Path) -> Option<HashSet<String>> {
         if !self.ids.contains_key(path) {
-            let ids = std::fs::read_to_string(path).ok().and_then(|s| scan::scan(path, &s).ok()).map(|s| doc::analyze(&s).ids);
+            let ids =
+                std::fs::read_to_string(path).ok().and_then(|s| scan::scan(self.ctx, path, &s, None).ok()).map(|s| doc::analyze(&s).ids);
             self.ids.insert(path.to_path_buf(), ids);
         }
         self.ids[path].clone()
@@ -331,8 +330,16 @@ fn escapes(dir: &Path, rel: &str) -> bool {
 // </dc 7bbd5aa4-9fdf-464e-a911-92ff24a9a7dc>
 
 // <dc a5f907f9-8809-4ee5-8e17-ad739d497b6f>
+/// A missing delegate adds an `install: <url>` line after its finding.
 pub fn render_text(findings: &[Finding]) -> String {
-    findings.iter().map(|f| format!("{}:{}:{}: {}[{}]: {}\n", f.file, f.line, f.col, f.severity.as_str(), f.code, f.message)).collect()
+    let mut out = String::new();
+    for f in findings {
+        out.push_str(&format!("{}:{}:{}: {}[{}]: {}\n", f.file, f.line, f.col, f.severity.as_str(), f.code, f.message));
+        if let Some(d) = &f.delegate {
+            out.push_str(&format!("install: {}\n", d.url));
+        }
+    }
+    out
 }
 // </dc a5f907f9-8809-4ee5-8e17-ad739d497b6f>
 
@@ -341,7 +348,13 @@ pub fn render_json(findings: &[Finding]) -> String {
     let (errors, warnings) = counts(findings);
     let diagnostics: Vec<_> = findings
         .iter()
-        .map(|f| json!({ "file": f.file, "line": f.line, "column": f.col, "severity": f.severity.as_str(), "code": f.code, "message": f.message }))
+        .map(|f| {
+            let mut d = json!({ "file": f.file, "line": f.line, "column": f.col, "severity": f.severity.as_str(), "code": f.code, "message": f.message });
+            if let Some(info) = &f.delegate {
+                d["delegate"] = json!(info);
+            }
+            d
+        })
         .collect();
     let v = json!({ "schemaVersion": crate::FORMAT_VERSION, "diagnostics": diagnostics, "summary": { "errors": errors, "warnings": warnings } });
     serde_json::to_string_pretty(&v).unwrap()
@@ -350,11 +363,12 @@ pub fn render_json(findings: &[Finding]) -> String {
 
 /// Finding codes that mean the check itself could not be done, as opposed
 /// to a problem found in the files.
-const OPERATIONAL: [&str; 2] = ["unreadable", "not-utf8"];
+const OPERATIONAL: [&str; 4] = ["unreadable", "not-utf8", "missing-delegate", "delegate-failed"];
 
 // <dc eeeb62ea-037c-49f2-b9af-7743be4b6f92>
 /// 0 when there are no errors, 1 when errors were found, and 2 when a
-/// file could not be checked at all (unreadable or not UTF-8).
+/// file could not be checked at all (unreadable, not UTF-8, or its delegate
+/// is missing or failed).
 pub fn exit_code(findings: &[Finding]) -> u8 {
     if findings.iter().any(|f| OPERATIONAL.contains(&f.code)) { 2 } else { u8::from(counts(findings).0 > 0) }
 }

@@ -62,33 +62,6 @@
     by id, so the order is stable and the most specific comment comes first.
 
 "src/lang.rs":
-  "b33329a9-4821-4f96-a58d-cd6253bef9ee": |
-    Returns the comment delimiters for a language with a bundled grammar.
-
-    Markdown uses HTML comments only; every other bundled language uses `//` and `/* */`. The
-    scanner uses these to strip delimiters from the comment text it reads out of the syntax tree.
-  "02517085-f80a-436d-a23e-3f82e97ce281": |
-    Returns the tree-sitter grammar for a bundled language.
-
-    Maps each Lang variant to its compiled grammar crate. TypeScript and TSX are separate grammars,
-    so they are separate variants.
-  "ee95bbe3-58f4-4556-906b-b1b853252988": |
-    Tells whether a file can be scanned at all.
-
-    True for a grammar or a fallback table entry, false for Unsupported. The linter uses it to skip
-    files it has no tokenizer for when walking a directory.
-  "b7fa9105-ef2e-463e-9b3f-29fd332ac759": |
-    Chooses how to read a file's comments, from its name alone.
-
-    Follows the order the specification requires: a bundled tree-sitter grammar first, then the
-    fallback delimiter table, then unsupported. The extension is lowercased and the file contents
-    are never inspected, because tools must not guess.
-  "52141dcc-a152-426b-a96a-f4c74d7662d7": |
-    Looks up an extension in the fallback delimiter table.
-
-    Parses `data/fallback.txt`, skipping blank lines and `#` comments. Each row is an extension
-    followed by `line=` and `block=open,close` fields. Returns None for an empty extension or one
-    not in the table.
   "21e96847-76c0-4b88-bed8-16595bb13d43": |
     Tells whether a file name is a sidecar and so is never scanned for anchors.
 
@@ -125,6 +98,11 @@
     Entries are sorted by name so output is deterministic. It skips `.git`, `node_modules` and
     Cargo/Maven build output, and marks files it finds as not explicitly requested, so unsupported
     ones are ignored silently.
+  "4f8b2c61-d903-4e7a-a5b1-6c0e9d3f7a28": |
+    Reads only the first line of a file, for the shebang rule during a directory walk.
+
+    At most 4 KiB are read, so an extensionless binary or large asset costs almost nothing, and a
+    byte order mark is dropped so it cannot hide a `#!`.
   "6af0634c-94d8-43da-b0e5-9838d5bb96ea": |
     Records one finding for the Linter.
 
@@ -133,12 +111,13 @@
   "3faa0a0d-487e-482f-9222-9f9e85d0273f": |
     Checks one source file: reading, scanning, anchor syntax, and missing or shadowed comments.
 
-    Unreadable and non-UTF-8 files are operational errors that end the check for that file, an
-    unsupported explicit file is only a warning, and unsupported files found while walking are
-    skipped silently. After analysis it warns about the fallback scan and parse errors, surfaces
-    broken sidecars that apply to the file, and then looks up each valid anchor in the resolved
-    layers: no hit is missing-comment, more than one is shadowed. Files with no anchors and no
-    diagnostics return early.
+    Files found while walking that no delegate handles are skipped silently, before being read.
+    Unreadable and non-UTF-8 files are operational errors that end the check for that file, as are a
+    missing delegate (with install details) and a failed one; an unsupported explicit file is only a
+    warning. Such a file records no ids, so its sidecar entries are not reported as unanchored. After
+    analysis it warns about parse errors, surfaces broken sidecars that apply to the file, and then
+    looks up each valid anchor in the resolved layers: no hit is missing-comment, more than one is
+    shadowed. Files with no anchors and no diagnostics return early.
   "fb717eba-b0d6-43fe-86e0-660ba5709bc5": |
     Returns the ids anchored in a source file, scanning it only the first time.
 
@@ -168,18 +147,19 @@
     Formats findings as `file:line:col: severity[code]: message` lines.
 
     One line per finding, in the order given, in the familiar compiler style so editors and
-    terminals can link to the location.
+    terminals can link to the location. A missing delegate is followed by an `install: <url>` line.
   "7d23ffb5-baab-4498-a713-039b2fa75b09": |
     Formats findings as the versioned JSON document for tools.
 
     Includes `schemaVersion`, a `diagnostics` array with file, line, column, severity, code and
-    message, and a summary with error and warning counts. This is the contract the planned editor
-    extension relies on.
+    message, and a summary with error and warning counts. A missing-delegate diagnostic also carries a
+    `delegate` object (name, language, version, asset, url). This is the contract the editor extension
+    relies on.
   "eeeb62ea-037c-49f2-b9af-7743be4b6f92": |
     Maps findings to the process exit code: 0 clean, 1 errors, 2 could not check.
 
-    Findings whose code is unreadable or not-utf8 mean a file could not be checked at all, which
-    wins over ordinary errors and gives exit code 2. Otherwise any error gives 1. Warnings never
+    Findings whose code is unreadable, not-utf8, missing-delegate or delegate-failed mean a file
+    could not be checked at all, which wins over ordinary errors and gives exit code 2. Otherwise any error gives 1. Warnings never
     affect the exit code.
   "c1ee10de-96cb-480f-b86e-efed8d06d53b": |
     Counts the errors and warnings in a list of findings.
@@ -205,7 +185,9 @@
 
     Accepts one `<file>:<line>` target, `--git-root` and `--stdin` (use stdin as the file's text, which must be UTF-8). Unknown options and extra targets are usage
     errors. A failure from show (unreadable file, unsupported type, bad line) is printed to stderr
-    with exit code 2. On success the JSON goes to stdout and the exit code is 0.
+    with exit code 2; a missing or failed delegate is also printed to stdout as a JSON `error`
+    document, so the extension can offer to install it. On success the JSON goes to stdout and the
+    exit code is 0.
   "818cf43f-2eaf-4dfd-b588-3250a91a2dda": |
     Parses `dc lint` arguments, runs the linter, and prints its report.
 
@@ -241,84 +223,37 @@
     warning.
 
 "src/scan.rs":
-  "7a7441f8-fdc8-4775-b46a-8ca7872b9bc3": |
-    Tells whether a line holds any token that is neither comment nor whitespace.
+  "0b6f9a8e-35d1-4c0a-b2a3-7f4c19e5d862": |
+    Names the release asset that would supply a missing delegate on this platform.
 
-    Lines are 1-based. Out-of-range lines, including 0, are not code. Point anchors use this to find
-    the next line of code below them.
-  "951351a2-f457-4ac5-b325-111311164c81": |
-    Returns the byte column of the first code token on a line, if any.
+    The target triple comes from the build script (`DC_TARGET`) and the version is dc's own, because
+    a delegate is released together with the dc that wants it. The asset is `dc-<language>-<target>`,
+    with `.exe` when the triple is a Windows one, and the URL points at that asset in the matching
+    GitHub release, so neither the extension nor an agent has to construct it.
+  "6d2e8b71-0f3a-4c59-8e16-a94d2c5b7e03": |
+    Turns a scan error into a finding code, a message and, for a missing delegate, install details.
 
-    Used to decide whether a comment is trailing (code appears before it on its line). Line 0 and
-    lines past the end give None, the wrapping subtraction avoids an underflow panic.
+    Shared by `dc lint` and `dc show` so both say the same thing. An unknown or ambiguous ending is
+    `unsupported` and keeps the phrase "unsupported file type", which the VS Code extension matches.
+    A missing delegate names the executable, the wanted version and the asset; a failed one passes
+    on the client's reason (crash, timeout, garbage, error reply or protocol mismatch).
+  "5a9e3d17-c2b8-4f60-a1d4-8e7b0c6f2953": |
+    Picks the language for a file name through the registry.
+
+    The first line is only requested for names without a `.`, for the shebang rule, so callers can
+    pass a closure that reads it lazily. An ending claimed by several languages that no preference
+    settles is Ambiguous, never a guess.
   "9d10d576-1bfc-4693-bbfd-4d66c5cc2547": |
-    Finds the comments and code lines of a source file using the right tokenizer.
+    Finds the comments and code lines of a source file by asking its language's delegate.
 
-    Strips a UTF-8 byte order mark first, because otherwise line 1 would look like it has code
-    before its comment. Then it dispatches on language detection: unsupported is an error, a
-    fallback entry gets the lexical scan, Markdown gets its own scanner, and other grammars use
-    tree-sitter.
-  "818a2608-36c6-4cc4-bde7-25dce21d027b": |
-    Builds the line-start table for a piece of source text.
+    Prepares the text and language, then sends the file to the delegate pool in the context, which
+    keeps one process per language for the whole command. A missing or failed delegate is an error,
+    never an empty scan, so a file is never mistaken for one without comments.
+  "2e7c4b90-6f1d-4a38-b5e2-0d9a8c3f1b67": |
+    Strips a UTF-8 byte order mark and chooses the language.
 
-    Records the byte offset where each line begins, starting at 0 and after every newline, so byte
-    offsets can be mapped to lines by binary search.
-  "b64f363b-a412-4415-b2ce-a33008fbd09a": |
-    Converts a byte offset into a 0-based (line, column) pair.
-
-    Binary-searches the line starts. An offset that falls inside a line maps to the line before the
-    insertion point. The column is in bytes.
-  "de96a984-da29-48ab-9716-1abb2a2e6f9d": |
-    Returns the number of lines in the indexed text.
-
-    A text ending in a newline counts a final empty line, so per-line tables sized with this always
-    have a slot for every valid line.
-  "472c5962-c15a-4663-b05f-8f475328db9d": |
-    Builds a Comment from a byte range of the source.
-
-    Computes the start line and byte column, the start column in characters for user-facing
-    positions, and the end line. The comment text is the raw text with its delimiters removed by
-    strip_comment.
-  "736ca459-8b1b-42a9-90e8-780178e29744": |
-    Removes comment delimiters and surrounding whitespace from raw comment text.
-
-    Picks the longest delimiter that matches. For a line comment, one extra `/` or `!` after `//` is
-    dropped so doc comments (`///`, `//!`) read as plain text. For a block comment, the closing
-    delimiter is removed and each line has its leading `*` decoration and whitespace trimmed, with
-    empty lines dropped. Text with no known delimiter is returned trimmed.
-  "6e3ae3c0-7feb-4849-8a5e-dc9994e8fdec": |
-    Scans source text for comments by delimiters alone, for languages with no grammar.
-
-    Walks the text character by character. At each position the longest matching line or block
-    delimiter wins; whitespace is skipped and anything else marks its line as code. Because it knows
-    nothing about strings, text that looks like a comment inside a string is read as a comment; the
-    result is flagged `fallback` so the CLI can warn about it.
-  "5b852d4e-c5e6-4ede-8a81-01d947e72fe9": |
-    Scans a file with its tree-sitter grammar.
-
-    Parses the source and walks the tree to collect comments and code lines. It records whether the
-    tree contains syntax errors, so a damaged file still yields its comments but can be reported as
-    not parsing cleanly. Setup or parse failures become a Grammar error.
-  "398d2a87-a8e6-43be-8217-93c85463dc7a": |
-    Walks a syntax tree, collecting comments and marking which lines hold code.
-
-    A node of kind comment, line_comment or block_comment is turned into a Comment and not descended
-    into. Every other leaf with non-blank text marks each line it spans as code, keeping the
-    smallest starting column per line. A line comment node may include its trailing newline, so its
-    end line is computed from the trimmed text.
-  "c35545a3-b278-4c07-873f-01a143e37a1d": |
-    Scans a Markdown file, treating HTML comments as the only comments.
-
-    Uses the Markdown parser to find HTML blocks and inline HTML, extracts `<!-- ... -->` pieces
-    from them, and merges ranges nested in an earlier one. Everything outside those ranges, minus
-    whitespace, counts as code, so a point anchor attaches to the next line of text. Code fences are
-    never scanned, so a sample anchor in a fenced example is not a real anchor.
-  "a535ae45-bc37-4989-a810-81a913a22b19": |
-    Finds `<!-- ... -->` ranges inside syntax nodes of one kind.
-
-    Recurses until it reaches a node of the wanted kind (an HTML block or inline HTML tag), then
-    records the byte range of each comment in its text. An unterminated comment runs to the end of
-    the node.
+    The mark goes first, because otherwise line 1 would look like it has code before its comment, and
+    a shebang behind it would not be seen. An explicit language wins over the file name.
 
 "src/show.rs":
   "7a402655-c4ef-48fa-94b7-40be211df40e": |
@@ -333,8 +268,17 @@
     Reads and scans the file, analyzes its anchors, and resolves sidecar layers. For each covering
     anchor, innermost first, it reports the id, kind, line range, summary, full comment and the
     sidecar it came from. The three comment fields are null if no sidecar has an entry. Warnings
-    list fallback scanning, parse errors, syntax errors in the file and broken sidecars, so the
-    reader knows how far to trust the answer.
+    list parse errors, syntax errors in the file and broken sidecars, so the reader knows how far to
+    trust the answer. A file whose delegate is missing or failed is an error, never an empty answer.
+  "8c4d1e2f-7b3a-4f95-9d60-e2a5b7c10f48": |
+    Renders a delegate problem as the stdout document `{"schemaVersion":1,"error":{...}}`.
+
+    Only missing-delegate and delegate-failed errors have one; other failures stay stderr-only, as
+    before. The `delegate` object is present for a missing delegate.
+  "1e7a5f3c-04b9-4d28-8c6e-b3f29a0d5e71": |
+    Wraps a scan error for `dc show`, prefixing the file name.
+
+    The code is kept only for delegate problems, which is what makes them JSON on stdout.
 
 "src/sidecar.rs":
   "214f9194-2c9b-4957-8092-2510d0a8cecd": |

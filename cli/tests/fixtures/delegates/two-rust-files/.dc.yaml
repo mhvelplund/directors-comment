@@ -1,0 +1,5 @@
+root: false
+future: 1
+---
+b.rs:
+  b: Comment for b

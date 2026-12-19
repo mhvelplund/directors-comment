@@ -84,6 +84,13 @@ const ROWS: &[Row] = &[
         comments: &["<dc 1/>"],
         code_lines: &[1, 4, 6, 7, 8],
     },
+    Row {
+        delegate: "python",
+        filename: "a.py",
+        source: "# <dc 1/>\ns = \"# <dc 2/>\"\n\n# c\nx = 1  # t\n",
+        comments: &["<dc 1/>", "c", "t"],
+        code_lines: &[2, 5],
+    },
 ];
 
 #[test]
@@ -164,7 +171,7 @@ fn crlf_matches_lf() {
 
 #[test]
 fn hello_and_protocol_flag() {
-    for name in ["go", "rust", "typescript", "markdown"] {
+    for name in ["go", "rust", "typescript", "markdown", "python"] {
         let out = Command::new(delegate_bin(name)).arg("--protocol").output().unwrap();
         assert!(out.status.success());
         let expected = dc_protocol::hello_line(name, env!("CARGO_PKG_VERSION"));

@@ -1,3 +1,4 @@
+use dc::scan::Ctx;
 use dc::{FORMAT_VERSION, lint, show};
 use std::process::ExitCode;
 
@@ -23,7 +24,11 @@ Options:
 Exit codes:
   0  success (for lint: no errors; warnings do not count)
   1  lint found errors
-  2  usage error, or a file could not be read (lint: or is not valid UTF-8)
+  2  usage error, or a file could not be checked: it could not be read, (lint)
+     it is not valid UTF-8, or its language delegate is missing or failed
+
+Comments are read by language delegates, `dc-<language>` executables found in
+the directories listed in DC_DELEGATE_DIR, then on PATH.
 ";
 
 // <dc d98bdd2e-2179-4599-8f87-6ff6998f114d>
@@ -96,13 +101,17 @@ fn run_show(args: &[String]) -> u8 {
     } else {
         None
     };
-    match show::show(target, git_root, buffer) {
+    match show::show(&mut Ctx::from_env(), target, git_root, buffer) {
         Ok(v) => {
             println!("{}", serde_json::to_string_pretty(&v).unwrap());
             0
         }
         Err(e) => {
-            eprintln!("dc: {e}");
+            // A delegate problem is also a JSON document on stdout, so tools need not parse the message.
+            if let Some(v) = e.to_json() {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            }
+            eprintln!("dc: {}", e.message);
             2
         }
     }
@@ -135,19 +144,20 @@ fn run_lint(args: &[String]) -> u8 {
             s => paths.push(s.to_string()),
         }
     }
+    let mut ctx = Ctx::from_env();
     let result = if let Some(name) = stdin_name {
         if !paths.is_empty() {
             return usage_error("--stdin-filename cannot be combined with paths");
         }
         match read_stdin() {
-            Ok(bytes) => Ok(lint::lint_buffer(&name, bytes, git_root)),
+            Ok(bytes) => Ok(lint::lint_buffer(&mut ctx, &name, bytes, git_root)),
             Err(e) => Err(format!("cannot read stdin: {e}")),
         }
     } else {
         if paths.is_empty() {
             paths.push(".".into());
         }
-        lint::lint(&paths, git_root)
+        lint::lint(&mut ctx, &paths, git_root)
     };
     match result {
         Ok(findings) => {
