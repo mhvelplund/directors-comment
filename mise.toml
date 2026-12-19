@@ -1,11 +1,15 @@
 # Every CLI dependency and runtime of this repository is pinned here.
 # `mise install` provisions them; CI uses the same file.
+# pre-commit runs the checks in .pre-commit-config.yaml before each commit (`mise run hooks:install`).
 # gh is for pull requests and CI checks. Node.js is for the VS Code extension (milestone 2).
 
 [tools]
 gh = "2.104.0"
 node = "26.15.1"
+pre-commit = "4.7.0"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
+# upx compresses the release binary. It has no macOS build, so it is not installed there.
+"aqua:upx/upx" = { version = "5.3.1", os = ["linux", "windows"] }
 
 [env]
 _.path = ["{{config_root}}/cli/target/release", "{{config_root}}/cli/target/debug"]
@@ -16,9 +20,14 @@ dir = "cli"
 run = "cargo build"
 
 [tasks."build:release"]
-description = "Build the size-optimized dc binary"
+description = "Build the size-optimized dc binary and compress it with UPX (not on macOS)"
 dir = "cli"
-run = "cargo build --release"
+run = [
+  "cargo build --release",
+  # `upx -t` fails on a binary that is not packed yet, so a rebuild that cargo skips is not packed twice.
+  # UPX has no macOS build and breaks code signing there, so macOS keeps the plain binary.
+  '{% if os() == "macos" %}echo "upx: skipped on macOS"{% else %}upx -t target/release/dc{% if os() == "windows" %}.exe{% endif %} || upx --best --lzma -q target/release/dc{% if os() == "windows" %}.exe{% endif %}{% endif %}',
+]
 
 [tasks.test]
 description = "Run unit and end-to-end tests"
@@ -38,3 +47,7 @@ run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
 [tasks.check]
 description = "Everything CI runs"
 depends = ["lint", "test"]
+
+[tasks."hooks:install"]
+description = "Install the git pre-commit hook"
+run = "pre-commit install"

@@ -33,13 +33,16 @@ pub enum Source {
 const FALLBACK_TABLE: &str = include_str!("../data/fallback.txt");
 
 impl Lang {
+    // <dc b33329a9-4821-4f96-a58d-cd6253bef9ee>
     pub fn delims(self) -> Delims {
         match self {
             Lang::Markdown => Delims { line: vec![], block: vec![("<!--".into(), "-->".into())] },
             _ => Delims { line: vec!["//".into()], block: vec![("/*".into(), "*/".into())] },
         }
     }
+    // </dc b33329a9-4821-4f96-a58d-cd6253bef9ee>
 
+    // <dc 02517085-f80a-436d-a23e-3f82e97ce281>
     pub fn language(self) -> Language {
         match self {
             Lang::Go => tree_sitter_go::LANGUAGE.into(),
@@ -49,14 +52,18 @@ impl Lang {
             Lang::Markdown => tree_sitter_md::LANGUAGE.into(),
         }
     }
+    // </dc 02517085-f80a-436d-a23e-3f82e97ce281>
 }
 
 impl Source {
+    // <dc ee95bbe3-58f4-4556-906b-b1b853252988>
     pub fn is_supported(&self) -> bool {
         !matches!(self, Source::Unsupported)
     }
+    // </dc ee95bbe3-58f4-4556-906b-b1b853252988>
 }
 
+// <dc b7fa9105-ef2e-463e-9b3f-29fd332ac759>
 /// Chooses the tokenizer for a file from its name alone.
 pub fn detect(path: &Path) -> Source {
     let Some(name) = path.file_name() else {
@@ -80,7 +87,9 @@ pub fn detect(path: &Path) -> Source {
         None => Source::Unsupported,
     }
 }
+// </dc b7fa9105-ef2e-463e-9b3f-29fd332ac759>
 
+// <dc 52141dcc-a152-426b-a96a-f4c74d7662d7>
 /// Looks an extension (with its dot) up in the fallback table.
 fn fallback_delims(ext: &str) -> Option<Delims> {
     if ext.is_empty() {
@@ -109,11 +118,14 @@ fn fallback_delims(ext: &str) -> Option<Delims> {
     }
     None
 }
+// </dc 52141dcc-a152-426b-a96a-f4c74d7662d7>
 
+// <dc 21e96847-76c0-4b88-bed8-16595bb13d43>
 /// Whether a file name is a sidecar (and so never scanned for anchors).
 pub fn is_sidecar_name(name: &str) -> bool {
     name.ends_with(".dc.yaml") && name.starts_with('.')
 }
+// </dc 21e96847-76c0-4b88-bed8-16595bb13d43>
 
 #[cfg(test)]
 mod tests {

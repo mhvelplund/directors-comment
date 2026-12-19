@@ -34,14 +34,18 @@ pub struct Scan {
 }
 
 impl Scan {
+    // <dc 7a7441f8-fdc8-4775-b46a-8ca7872b9bc3>
     /// A line of code holds at least one token that is neither comment nor whitespace.
     pub fn is_code_line(&self, line: usize) -> bool {
         line >= 1 && self.first_code_col.get(line - 1).is_some_and(|c| c.is_some())
     }
+    // </dc 7a7441f8-fdc8-4775-b46a-8ca7872b9bc3>
 
+    // <dc 951351a2-f457-4ac5-b325-111311164c81>
     pub fn code_col(&self, line: usize) -> Option<usize> {
         self.first_code_col.get(line.wrapping_sub(1)).copied().flatten()
     }
+    // </dc 951351a2-f457-4ac5-b325-111311164c81>
 }
 
 #[derive(Debug)]
@@ -50,6 +54,7 @@ pub enum ScanError {
     Grammar(String),
 }
 
+// <dc 9d10d576-1bfc-4693-bbfd-4d66c5cc2547>
 pub fn scan(path: &Path, src: &str) -> Result<Scan, ScanError> {
     // A UTF-8 byte order mark is not code; left in, it would make line 1 look like it holds code before its comment.
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
@@ -60,6 +65,7 @@ pub fn scan(path: &Path, src: &str) -> Result<Scan, ScanError> {
         Source::Grammar(lang) => scan_grammar(lang, src),
     }
 }
+// </dc 9d10d576-1bfc-4693-bbfd-4d66c5cc2547>
 
 /// Maps byte offsets to line and column.
 struct LineIndex {
@@ -67,12 +73,15 @@ struct LineIndex {
 }
 
 impl LineIndex {
+    // <dc 818a2608-36c6-4cc4-bde7-25dce21d027b>
     fn new(src: &str) -> Self {
         let mut starts = vec![0];
         starts.extend(src.match_indices('\n').map(|(i, _)| i + 1));
         LineIndex { starts }
     }
+    // </dc 818a2608-36c6-4cc4-bde7-25dce21d027b>
 
+    // <dc b64f363b-a412-4415-b2ce-a33008fbd09a>
     /// 0-based (line, column) of a byte offset.
     fn pos(&self, byte: usize) -> (usize, usize) {
         let line = match self.starts.binary_search(&byte) {
@@ -81,12 +90,16 @@ impl LineIndex {
         };
         (line, byte - self.starts[line])
     }
+    // </dc b64f363b-a412-4415-b2ce-a33008fbd09a>
 
+    // <dc de96a984-da29-48ab-9716-1abb2a2e6f9d>
     fn lines(&self) -> usize {
         self.starts.len()
     }
+    // </dc de96a984-da29-48ab-9716-1abb2a2e6f9d>
 }
 
+// <dc 472c5962-c15a-4663-b05f-8f475328db9d>
 fn make_comment(src: &str, idx: &LineIndex, start_byte: usize, end_byte_line: usize, raw: &str, d: &Delims) -> Comment {
     let start = idx.pos(start_byte);
     let char_col = src[start_byte - start.1..start_byte].chars().count();
@@ -98,7 +111,9 @@ fn make_comment(src: &str, idx: &LineIndex, start_byte: usize, end_byte_line: us
         text: strip_comment(raw, d),
     }
 }
+// </dc 472c5962-c15a-4663-b05f-8f475328db9d>
 
+// <dc 736ca459-8b1b-42a9-90e8-780178e29744>
 /// Removes the comment delimiters and surrounding whitespace.
 pub fn strip_comment(raw: &str, d: &Delims) -> String {
     let raw = raw.trim();
@@ -129,7 +144,9 @@ pub fn strip_comment(raw: &str, d: &Delims) -> String {
         }
     }
 }
+// </dc 736ca459-8b1b-42a9-90e8-780178e29744>
 
+// <dc 6e3ae3c0-7feb-4849-8a5e-dc9994e8fdec>
 /// Lexical scan: comments from delimiters only. It cannot tell a comment
 /// from a string that looks like one.
 fn scan_lexical(src: &str, d: &Delims) -> Scan {
@@ -167,7 +184,9 @@ fn scan_lexical(src: &str, d: &Delims) -> Scan {
     }
     Scan { comments, first_code_col: first, fallback: true, parse_errors: false }
 }
+// </dc 6e3ae3c0-7feb-4849-8a5e-dc9994e8fdec>
 
+// <dc 5b852d4e-c5e6-4ede-8a81-01d947e72fe9>
 fn scan_grammar(lang: Lang, src: &str) -> Result<Scan, ScanError> {
     let mut parser = Parser::new();
     parser.set_language(&lang.language()).map_err(|e| ScanError::Grammar(e.to_string()))?;
@@ -178,7 +197,9 @@ fn scan_grammar(lang: Lang, src: &str) -> Result<Scan, ScanError> {
     visit(tree.root_node(), src, &idx, &d, &mut scan);
     Ok(scan)
 }
+// </dc 5b852d4e-c5e6-4ede-8a81-01d947e72fe9>
 
+// <dc 398d2a87-a8e6-43be-8217-93c85463dc7a>
 fn visit(node: Node, src: &str, idx: &LineIndex, d: &Delims, scan: &mut Scan) {
     if matches!(node.kind(), "comment" | "line_comment" | "block_comment") {
         let (start, end) = (node.start_byte(), node.end_byte());
@@ -206,7 +227,9 @@ fn visit(node: Node, src: &str, idx: &LineIndex, d: &Delims, scan: &mut Scan) {
         visit(child, src, idx, d, scan);
     }
 }
+// </dc 398d2a87-a8e6-43be-8217-93c85463dc7a>
 
+// <dc c35545a3-b278-4c07-873f-01a143e37a1d>
 /// Markdown: comments are HTML comments, found in HTML blocks and inline
 /// HTML. Code fences and their contents are never scanned.
 fn scan_markdown(src: &str) -> Result<Scan, ScanError> {
@@ -247,7 +270,9 @@ fn scan_markdown(src: &str) -> Result<Scan, ScanError> {
     scan_code(cursor, src.len(), &mut first);
     Ok(Scan { comments, first_code_col: first, fallback: false, parse_errors: false })
 }
+// </dc c35545a3-b278-4c07-873f-01a143e37a1d>
 
+// <dc a535ae45-bc37-4989-a810-81a913a22b19>
 /// Finds `<!-- ... -->` pieces inside nodes of the given kind.
 fn collect_html(node: Node, kind: &str, src: &str, out: &mut Vec<(usize, usize)>) {
     if node.kind() == kind {
@@ -267,6 +292,7 @@ fn collect_html(node: Node, kind: &str, src: &str, out: &mut Vec<(usize, usize)>
         collect_html(child, kind, src, out);
     }
 }
+// </dc a535ae45-bc37-4989-a810-81a913a22b19>
 
 #[cfg(test)]
 mod tests {
