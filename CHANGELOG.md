@@ -1,3 +1,15 @@
+## v0.4.0 (2026-12-19)
+
+### BREAKING CHANGE
+
+- the fallback delimiter table and the fallback-scan
+warning are gone; files whose language has no delegate are unsupported,
+and dc needs the delegates installed to read any comments.
+
+### Feat
+
+- language delegates (#14)
+
 ## v0.3.0 (2026-12-19)
 
 ### Feat
