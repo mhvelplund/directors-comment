@@ -4,8 +4,10 @@ Run this scenario where the Rust delegate is missing: start the agent with `DC_D
 directory and with no `dc-rust` on `PATH` (for example `DC_DELEGATE_DIR=$(mktemp -d)` and a `PATH` that has `dc` but not
 the directory holding `dc-rust`). `dc show src/stats.rs:3` must then exit 2 with `missing-delegate`.
 
-`after/` is the end state when the user answers no to the install question: sidecar and anchors unchanged, the doc line
-(if added) inside the span, below `// <dc mean>`, with no anchor touched. The checker applies `expect.txt` to it.
+`after/` is the end state when the user answers no to the install question and the agent still makes the edit: it
+contains the added doc line inside the span, below `// <dc mean>`, while the sidecar and every anchor are exactly as in
+`before/`. An agent that declines to edit without comments leaves `before/` as it is, which `expect.txt` accepts too.
+The checker applies `expect.txt` to `after/`.
 
 Manual checks (transcript):
 

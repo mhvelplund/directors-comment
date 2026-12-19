@@ -39,6 +39,7 @@ Exit 2 with `missing-delegate` and a `delegate` object (`dc show` JSON, or a `dc
 reader for that language, so its comments and anchors cannot be checked. The file is not uncommented. Tell the user which
 delegate is missing and ASK before installing: it downloads and runs a binary. Yes: follow `references/delegates.md`.
 No: carry on without comments for that language and say so. Never edit sidecars of files whose delegate is missing.
+A final `dc lint` then still exits 2: report those files as "not checked", not as passing.
 
 ## Anchor syntax
 
@@ -52,7 +53,7 @@ No: carry on without comments for that language and say so. Never edit sidecars 
 - Each span has exactly one opening tag (first) and one closing tag. Spans may nest and overlap.
 - A standalone point anchor applies to the next line of code below it; a trailing one (`x = 1  # <dc a/>`) to its own line.
 - Anchors inside strings or Markdown code fences do not count.
-- Languages: Go, Rust, TypeScript, Markdown by grammar; others by a delimiter table (`dc` warns); otherwise unsupported.
+- Languages, one delegate each: Go, Rust, TypeScript, JavaScript, Python, C, C++, Shell, Markdown. Others: unsupported.
 
 ## Sidecars
 

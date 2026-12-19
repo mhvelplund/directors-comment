@@ -18,23 +18,24 @@ that comments in those files cannot be read and their anchors cannot be checked 
 
 ## Install
 
-Use `delegate.version` (or the number from `dc --version`, `dc 0.3.0 (format 1)` gives `0.3.0`) with a leading `v`, and
-`delegate.language` as the delegate name. Valid names: go, rust, typescript, javascript, python, c, cpp, shell, markdown.
+In the commands below, replace `v<version>` with `v` and `delegate.version` (or the number from `dc --version`:
+`dc 0.3.0 (format 1)` gives `v0.3.0`), and `rust` with `delegate.language`. Valid names: go, rust, typescript,
+javascript, python, c, cpp, shell, markdown.
 
 Linux x86-64 and macOS Apple Silicon (installs `dc-<language>` into `~/.local/bin`, or `$DC_INSTALL_DIR`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh -s -- v0.3.0 rust
+curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh -s -- v<version> rust
 ```
 
 Windows x86-64 (PowerShell; installs `dc-<language>.exe` into `~\.local\bin`, or `$env:DC_INSTALL_DIR`):
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.ps1))) -Version v0.3.0 -Delegate rust
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.ps1))) -Version v<version> -Delegate rust
 ```
 
-Several at once: `sh -s -- v0.3.0 rust go`, or `-Delegate rust,go`. To see what would be fetched without downloading, add
-`--dry-run` right after `--` (`sh -s -- --dry-run v0.3.0 rust`) or `-DryRun` on Windows.
+Several at once: `sh -s -- v<version> rust go`, or `-Delegate rust,go`. To see what would be fetched without
+downloading, add `--dry-run` right after `--` (`sh -s -- --dry-run v<version> rust`) or `-DryRun` on Windows.
 
 Both scripts download the release's `SHA256SUMS` and verify the delegate against it before installing. If the check
 fails, stop and report it to the user. Never bypass it, never copy the binary into place by hand, never retry with the
