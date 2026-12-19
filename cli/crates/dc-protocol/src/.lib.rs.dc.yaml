@@ -1,0 +1,11 @@
+"7a7441f8-fdc8-4775-b46a-8ca7872b9bc3": |
+  Tells whether a line holds any token that is neither comment nor whitespace.
+
+  Lines are 1-based. Out-of-range lines, including 0, are not code. Point anchors use this to find
+  the next line of code below them. It lives on the protocol's `Scan`, so `dc` answers it from the
+  `firstCodeCol` array a delegate sent.
+"951351a2-f457-4ac5-b325-111311164c81": |
+  Returns the byte column of the first code token on a line, if any.
+
+  Used to decide whether a comment is trailing (code appears before it on its line). Line 0 and
+  lines past the end give None, the wrapping subtraction avoids an underflow panic.

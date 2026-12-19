@@ -11,6 +11,7 @@ fn main() -> ExitCode {
     dc_protocol::run("markdown", env!("CARGO_PKG_VERSION"), |_file, text| scan_markdown(text))
 }
 
+// <dc c35545a3-b278-4c07-873f-01a143e37a1d>
 fn scan_markdown(src: &str) -> Result<Scan, String> {
     let tree = MarkdownParser::default().parse(src.as_bytes(), None).ok_or_else(|| "parse failed".to_string())?;
     let mut ranges: Vec<(usize, usize)> = Vec::new();
@@ -49,7 +50,9 @@ fn scan_markdown(src: &str) -> Result<Scan, String> {
     scan_code(cursor, src.len(), &mut first);
     Ok(Scan { comments, first_code_col: first, parse_errors: false })
 }
+// </dc c35545a3-b278-4c07-873f-01a143e37a1d>
 
+// <dc a535ae45-bc37-4989-a810-81a913a22b19>
 /// Finds `<!-- ... -->` pieces inside nodes of the given kind.
 fn collect_html(node: Node, kind: &str, src: &str, out: &mut Vec<(usize, usize)>) {
     if node.kind() == kind {
@@ -69,3 +72,4 @@ fn collect_html(node: Node, kind: &str, src: &str, out: &mut Vec<(usize, usize)>
         collect_html(child, kind, src, out);
     }
 }
+// </dc a535ae45-bc37-4989-a810-81a913a22b19>

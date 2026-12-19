@@ -168,13 +168,7 @@ impl Linter<'_> {
             Ok(s) => s,
             Err(e) => {
                 self.ids.insert(path.to_path_buf(), None);
-                let unsupported = matches!(e, ScanError::Unsupported | ScanError::Ambiguous(_));
-                if explicit || !unsupported {
-                    let (code, message, delegate) = e.describe();
-                    let (severity, message) =
-                        if unsupported { (Severity::Warning, format!("{message}; not checked")) } else { (Severity::Error, message) };
-                    self.findings.push(Finding { file: display(path), line: 1, col: 1, severity, code, message, delegate });
-                }
+                self.scan_failed(path, explicit, e);
                 return;
             }
         };
@@ -223,12 +217,36 @@ impl Linter<'_> {
     }
     // </dc 3faa0a0d-487e-482f-9222-9f9e85d0273f>
 
+    // <dc 7c2e9a41-5b8d-4f13-a6e0-d94b3c1f8e25>
+    /// Reports a file that could not be scanned. An unsupported file is a warning, and only when it was named
+    /// explicitly; a missing or failed delegate is always an error, so the run can never pass without checking it.
+    fn scan_failed(&mut self, path: &Path, explicit: bool, e: ScanError) {
+        let unsupported = matches!(e, ScanError::Unsupported | ScanError::Ambiguous(_));
+        if explicit || !unsupported {
+            let (code, message, delegate) = e.describe();
+            let (severity, message) =
+                if unsupported { (Severity::Warning, format!("{message}; not checked")) } else { (Severity::Error, message) };
+            self.findings.push(Finding { file: display(path), line: 1, col: 1, severity, code, message, delegate });
+        }
+    }
+    // </dc 7c2e9a41-5b8d-4f13-a6e0-d94b3c1f8e25>
+
     // <dc fb717eba-b0d6-43fe-86e0-660ba5709bc5>
     /// Ids anchored in a source file, scanning it if needed.
     fn ids_of(&mut self, path: &Path) -> Option<HashSet<String>> {
         if !self.ids.contains_key(path) {
-            let ids =
-                std::fs::read_to_string(path).ok().and_then(|s| scan::scan(self.ctx, path, &s, None).ok()).map(|s| doc::analyze(&s).ids);
+            let ids = match std::fs::read_to_string(path) {
+                Err(_) => None,
+                Ok(src) => match scan::scan(self.ctx, path, &src, None) {
+                    Ok(scan) => Some(doc::analyze(&scan).ids),
+                    // The sidecar's entries cannot be checked; say why instead of passing them.
+                    Err(e @ ScanError::Delegate(_)) => {
+                        self.scan_failed(path, false, e);
+                        None
+                    }
+                    Err(_) => None,
+                },
+            };
             self.ids.insert(path.to_path_buf(), ids);
         }
         self.ids[path].clone()

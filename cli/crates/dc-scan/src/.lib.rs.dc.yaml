@@ -1,0 +1,44 @@
+"818a2608-36c6-4cc4-bde7-25dce21d027b": |
+  Builds the line-start table for a piece of source text.
+
+  Records the byte offset where each line begins, starting at 0 and after every newline, so byte
+  offsets can be mapped to lines by binary search. A `\r` before the newline stays at the end of
+  its line, so CRLF files give the same lines and columns as LF files.
+"b64f363b-a412-4415-b2ce-a33008fbd09a": |
+  Converts a byte offset into a 0-based (line, column) pair.
+
+  Binary-searches the line starts. An offset that falls inside a line maps to the line before the
+  insertion point. The column is in bytes.
+"de96a984-da29-48ab-9716-1abb2a2e6f9d": |
+  Returns the number of lines in the indexed text.
+
+  A text ending in a newline counts a final empty line, so per-line tables sized with this always
+  have a slot for every valid line.
+"472c5962-c15a-4663-b05f-8f475328db9d": |
+  Builds a protocol Comment from a byte range of the source.
+
+  Computes the start line and byte column, the start column in characters for user-facing
+  positions, and the end line from the caller's 0-based end line. The comment text is the raw text
+  with its delimiters removed by strip_comment. Every delegate builds its comments here, so all of
+  them report columns the same way.
+"736ca459-8b1b-42a9-90e8-780178e29744": |
+  Removes comment delimiters and surrounding whitespace from raw comment text.
+
+  Picks the longest delimiter that matches. For a line comment, one extra `/` or `!` after `//` is
+  dropped so doc comments (`///`, `//!`) read as plain text. For a block comment, the closing
+  delimiter is removed and each line has its leading `*` decoration and whitespace trimmed, with
+  empty lines dropped. Text with no known delimiter is returned trimmed.
+"5b852d4e-c5e6-4ede-8a81-01d947e72fe9": |
+  Scans a file with a delegate's tree-sitter grammar.
+
+  Parses the source and walks the tree to collect comments and code lines. It records whether the
+  tree contains syntax errors, so a damaged file still yields its comments but can be reported as
+  not parsing cleanly. Setup or parse failures are an error string, which the delegate sends back
+  as an error reply.
+"398d2a87-a8e6-43be-8217-93c85463dc7a": |
+  Walks a syntax tree, collecting comments and marking which lines hold code.
+
+  A node of kind comment, line_comment or block_comment is turned into a Comment and not descended
+  into. Every other leaf with non-blank text marks each line it spans as code, keeping the
+  smallest starting column per line. A line comment node may include its trailing newline, so its
+  end line is computed from the trimmed text.

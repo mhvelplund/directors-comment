@@ -123,7 +123,15 @@
 
     Sidecar checks need to know which ids a source file really contains. The result is cached per
     path, and a file that cannot be read or scanned caches None, which makes the entry check skip it
-    instead of reporting noise.
+    instead of reporting unanchored entries against an id set nobody knows. When the reason is a
+    missing or failed delegate, the source gets its missing-delegate or delegate-failed finding, so
+    linting only a sidecar still exits 2 rather than passing clean.
+  "7c2e9a41-5b8d-4f13-a6e0-d94b3c1f8e25": |
+    Reports a source file that could not be scanned.
+
+    An unknown or ambiguous file type is an `unsupported` warning, and only for a file named on the
+    command line; files met while walking are skipped quietly. A missing delegate (with its install
+    details) or a failed one is always an error, because it means the file was not checked.
   "153e01f2-5001-413a-ba27-3081b4a389cf": |
     Checks one sidecar file: load errors, metadata, and that its sources exist.
 

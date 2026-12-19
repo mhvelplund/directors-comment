@@ -542,3 +542,31 @@ fn explicit_unknown_ending_warns_unsupported() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("data.json:1:1: warning[unsupported]: unsupported file type"), "{out}");
 }
+
+#[test]
+fn lint_of_only_a_sidecar_without_its_delegate_is_missing_delegate_not_clean() {
+    let empty = tmp("sidecar-no-delegate");
+    let fixture = fixtures().join("delegates/two-rust-files");
+    let (code, out, err) = output(dc_without_delegates(&empty).args(["lint", "--format", "json", ".a.rs.dc.yaml"]).current_dir(&fixture));
+    assert_eq!(code, 2, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let diags = v["diagnostics"].as_array().unwrap();
+    assert_eq!(diags.len(), 1, "{out}");
+    assert_eq!((diags[0]["file"].as_str(), diags[0]["code"].as_str()), (Some("a.rs"), Some("missing-delegate")), "{out}");
+    assert_eq!(diags[0]["delegate"]["name"], "dc-rust");
+}
+
+#[test]
+fn lint_of_only_a_sidecar_with_a_crashing_delegate_is_delegate_failed() {
+    let dir = tmp("sidecar-crashing");
+    fake_rust_delegate(&dir);
+    let fixture = fixtures().join("delegates/two-rust-files");
+    let (code, out, err) = output(
+        dc_without_delegates(&dir).env("FAKE_MODE", "exit-early").args(["lint", "--format", "json", ".a.rs.dc.yaml"]).current_dir(&fixture),
+    );
+    assert_eq!(code, 2, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let codes: Vec<(&str, &str)> =
+        v["diagnostics"].as_array().unwrap().iter().map(|d| (d["file"].as_str().unwrap(), d["code"].as_str().unwrap())).collect();
+    assert_eq!(codes, vec![("a.rs", "delegate-failed")], "{out}");
+}

@@ -49,14 +49,18 @@ pub struct Scan {
 }
 
 impl Scan {
+    // <dc 7a7441f8-fdc8-4775-b46a-8ca7872b9bc3>
     /// A line of code holds at least one token that is neither comment nor whitespace.
     pub fn is_code_line(&self, line: usize) -> bool {
         line >= 1 && self.first_code_col.get(line - 1).is_some_and(|c| c.is_some())
     }
+    // </dc 7a7441f8-fdc8-4775-b46a-8ca7872b9bc3>
 
+    // <dc 951351a2-f457-4ac5-b325-111311164c81>
     pub fn code_col(&self, line: usize) -> Option<usize> {
         self.first_code_col.get(line.wrapping_sub(1)).copied().flatten()
     }
+    // </dc 951351a2-f457-4ac5-b325-111311164c81>
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

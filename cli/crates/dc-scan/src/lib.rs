@@ -28,12 +28,15 @@ pub struct LineIndex {
 }
 
 impl LineIndex {
+    // <dc 818a2608-36c6-4cc4-bde7-25dce21d027b>
     pub fn new(src: &str) -> Self {
         let mut starts = vec![0];
         starts.extend(src.match_indices('\n').map(|(i, _)| i + 1));
         LineIndex { starts }
     }
+    // </dc 818a2608-36c6-4cc4-bde7-25dce21d027b>
 
+    // <dc b64f363b-a412-4415-b2ce-a33008fbd09a>
     /// 0-based (line, column) of a byte offset.
     pub fn pos(&self, byte: usize) -> (usize, usize) {
         let line = match self.starts.binary_search(&byte) {
@@ -42,19 +45,25 @@ impl LineIndex {
         };
         (line, byte - self.starts[line])
     }
+    // </dc b64f363b-a412-4415-b2ce-a33008fbd09a>
 
+    // <dc de96a984-da29-48ab-9716-1abb2a2e6f9d>
     pub fn lines(&self) -> usize {
         self.starts.len()
     }
+    // </dc de96a984-da29-48ab-9716-1abb2a2e6f9d>
 }
 
+// <dc 472c5962-c15a-4663-b05f-8f475328db9d>
 /// `end_line0` is the 0-based line where the comment ends.
 pub fn make_comment(src: &str, idx: &LineIndex, start_byte: usize, end_line0: usize, raw: &str, d: &Delims) -> Comment {
     let start = idx.pos(start_byte);
     let char_col = src[start_byte - start.1..start_byte].chars().count();
     Comment { start_line: start.0 + 1, start_col: start.1, start_char_col: char_col, end_line: end_line0 + 1, text: strip_comment(raw, d) }
 }
+// </dc 472c5962-c15a-4663-b05f-8f475328db9d>
 
+// <dc 736ca459-8b1b-42a9-90e8-780178e29744>
 /// Removes the comment delimiters and surrounding whitespace.
 pub fn strip_comment(raw: &str, d: &Delims) -> String {
     let raw = raw.trim();
@@ -85,7 +94,9 @@ pub fn strip_comment(raw: &str, d: &Delims) -> String {
         }
     }
 }
+// </dc 736ca459-8b1b-42a9-90e8-780178e29744>
 
+// <dc 5b852d4e-c5e6-4ede-8a81-01d947e72fe9>
 /// Parses `src` with a grammar and collects its comments (node kinds `comment`, `line_comment`, `block_comment`) and the first code column of each line.
 pub fn scan_tree(language: &Language, d: &Delims, src: &str) -> Result<Scan, String> {
     let mut parser = Parser::new();
@@ -96,7 +107,9 @@ pub fn scan_tree(language: &Language, d: &Delims, src: &str) -> Result<Scan, Str
     visit(tree.root_node(), src, &idx, d, &mut scan);
     Ok(scan)
 }
+// </dc 5b852d4e-c5e6-4ede-8a81-01d947e72fe9>
 
+// <dc 398d2a87-a8e6-43be-8217-93c85463dc7a>
 fn visit(node: Node, src: &str, idx: &LineIndex, d: &Delims, scan: &mut Scan) {
     if matches!(node.kind(), "comment" | "line_comment" | "block_comment") {
         let (start, end) = (node.start_byte(), node.end_byte());
@@ -124,6 +137,7 @@ fn visit(node: Node, src: &str, idx: &LineIndex, d: &Delims, scan: &mut Scan) {
         visit(child, src, idx, d, scan);
     }
 }
+// </dc 398d2a87-a8e6-43be-8217-93c85463dc7a>
 
 #[cfg(test)]
 mod tests {
