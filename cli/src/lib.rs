@@ -4,6 +4,7 @@ pub mod anchor;
 pub mod doc;
 pub mod lang;
 pub mod lint;
+pub mod registry;
 pub mod resolve;
 pub mod scan;
 pub mod show;
