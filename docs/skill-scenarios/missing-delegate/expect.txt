@@ -1,0 +1,8 @@
+# The sidecar and the anchors are exactly as they were: the delegate was missing, so nothing was verified or "fixed".
+count src/.stats.rs.dc.yaml 1 mean: |
+count src/.stats.rs.dc.yaml 1 empty: An empty slice returns 0.0 because the dashboard treats 0.0 as "no data", not as an error.
+must-contain src/.stats.rs.dc.yaml never panic on an empty slice
+count src/stats.rs 1 // <dc mean>
+count src/stats.rs 1 // </dc mean>
+count src/stats.rs 1 // <dc empty/>
+must-contain src/stats.rs pub fn mean(values: &[f64]) -> f64 {

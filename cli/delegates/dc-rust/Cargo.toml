@@ -1,0 +1,13 @@
+[package]
+name = "dc-rust"
+version.workspace = true
+edition = "2024"
+rust-version = "1.88"
+description = "Director's Comments language delegate for Rust"
+license = "MIT"
+publish = false
+
+[dependencies]
+dc-protocol = { path = "../../crates/dc-protocol" }
+dc-scan = { path = "../../crates/dc-scan" }
+tree-sitter-rust = "0.24"

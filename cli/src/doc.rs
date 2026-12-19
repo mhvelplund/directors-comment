@@ -170,11 +170,10 @@ impl Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scan::scan;
-    use std::path::Path;
+    use crate::scan::test_scan;
 
     fn doc(path: &str, src: &str) -> Doc {
-        analyze(&scan(Path::new(path), src).unwrap())
+        analyze(&test_scan(path, src).unwrap())
     }
 
     fn codes(d: &Doc) -> Vec<&'static str> {

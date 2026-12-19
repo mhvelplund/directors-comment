@@ -1,0 +1,13 @@
+[package]
+name = "dc-javascript"
+version.workspace = true
+edition = "2024"
+rust-version = "1.88"
+description = "Director's Comments language delegate for JavaScript"
+license = "MIT"
+publish = false
+
+[dependencies]
+dc-protocol = { path = "../../crates/dc-protocol" }
+dc-scan = { path = "../../crates/dc-scan" }
+tree-sitter-javascript = "0.25"

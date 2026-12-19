@@ -11,3 +11,25 @@ pointed to by tiny `<dc id>` anchors in source comments.
 
 The extension runs the `dc` CLI, which must be installed. Set `dc.path` if it is not on `PATH`. It needs a `dc` that supports
 `--stdin` and `--stdin-filename`.
+
+## Language delegates
+
+`dc` reads comments through one delegate per language (`dc-go`, `dc-rust`, `dc-typescript`, `dc-javascript`,
+`dc-python`, `dc-c`, `dc-cpp`, `dc-shell`, `dc-markdown`). The release VSIX bundles `dc`, not the delegates.
+
+When you open a file whose delegate is missing, the extension asks: *Comments in rust files need dc-rust. Download it
+from release `v<version>`?* The version is the one the running `dc` reports.
+
+- **Download** fetches the delegate for your platform and the release's `SHA256SUMS` from GitHub, installs it only if
+  its sha256 matches, and keeps it in the extension's global storage, under `delegates/<version>/`. Comments for that
+  language then appear without a restart. If the download fails, the error shows the install script command to run by
+  hand.
+- **Not now** asks again in a later session.
+- **Don't ask again** stops asking for that language.
+
+The extension passes its delegate directory to `dc` in `DC_DELEGATE_DIR`, ahead of any directories you set there
+yourself, and `dc` also searches `PATH`, so delegates installed with the install scripts work too.
+
+The extension tells `dc` the editor's language of each file, so a file the editor treats as Rust is read as Rust. A
+`.h` header is the exception, because C and C++ both use it: the **`dc.headerLanguage`** setting (`cpp` by default, or
+`c`) picks the delegate for `.h` files, whatever language mode the editor shows.

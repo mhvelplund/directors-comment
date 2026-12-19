@@ -104,7 +104,8 @@ Implemented in `cli/`. Decisions made while settling the format, all recorded in
 - **Sidecar naming:** per-file sidecars are `.<name>.dc.yaml`. The infix stops the orphan check from flagging unrelated
   hidden YAML files, and it matches the per-directory `.dc.yaml`.
 - **Grammars:** Go, Rust, TypeScript (`.ts`, `.mts`, `.cts`, `.tsx`) and Markdown. Everything else with an entry in
-  `cli/data/fallback.txt` (which is data) uses the fallback and says so.
+  `cli/data/fallback.txt` (which is data) uses the fallback and says so. *Later:* M5 moved every grammar into a language
+  delegate and removed the fallback table; see [M5](m5-everything-else.md#outcome).
 
 Known gaps, left for later milestones:
 

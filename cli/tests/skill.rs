@@ -135,3 +135,15 @@ fn skill_stays_small() {
     println!("SKILL.md: {skill} bytes; references: {references} bytes");
     assert!(skill <= SKILL_BUDGET, "SKILL.md is {skill} bytes, budget {SKILL_BUDGET}: move detail to references/");
 }
+
+/// A missing language delegate is not "no comments": the skill must tell the agent to ask and point at the recipe.
+#[test]
+fn skill_mentions_missing_delegate() {
+    let skill = fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    assert!(skill.contains("missing-delegate"), "SKILL.md does not mention missing-delegate");
+    assert!(skill.contains("references/delegates.md"), "SKILL.md does not point at references/delegates.md");
+    let recipe = fs::read_to_string(skill_dir().join("references/delegates.md")).expect("references/delegates.md exists");
+    for needle in ["install.sh", "install.ps1", "SHA256SUMS"] {
+        assert!(recipe.contains(needle), "references/delegates.md does not mention {needle}");
+    }
+}

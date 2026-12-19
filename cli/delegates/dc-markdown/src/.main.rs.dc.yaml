@@ -1,0 +1,13 @@
+"c35545a3-b278-4c07-873f-01a143e37a1d": |
+  Scans a Markdown file, treating HTML comments as the only comments.
+
+  Uses the Markdown parser to find HTML blocks and inline HTML, extracts `<!-- ... -->` pieces
+  from them, and merges ranges nested in an earlier one. Everything outside those ranges, minus
+  whitespace, counts as code, so a point anchor attaches to the next line of text. Code fences are
+  never scanned, so a sample anchor in a fenced example is not a real anchor.
+"a535ae45-bc37-4989-a810-81a913a22b19": |
+  Finds `<!-- ... -->` ranges inside syntax nodes of one kind.
+
+  Recurses until it reaches a node of the wanted kind (an HTML block or inline HTML tag), then
+  records the byte range of each comment in its text. An unterminated comment runs to the end of
+  the node.

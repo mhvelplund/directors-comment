@@ -7,6 +7,8 @@ export interface RunOptions {
   cwd: string;
   stdin?: string;
   timeoutMs: number;
+  /** Merged over `process.env` for the child. */
+  env?: Record<string, string>;
 }
 
 export interface RunResult {
@@ -25,6 +27,24 @@ export class DcError extends Error {
   constructor(kind: DcErrorKind, message: string) {
     super(message);
     this.kind = kind;
+  }
+}
+
+/** What `dc` reports about a language delegate it could not find (`missing-delegate`). Untrusted: it is subprocess output. */
+export interface DelegateInfo {
+  name: string;
+  language: string;
+  version: string;
+  asset: string;
+  url: string;
+}
+
+/** `dc show` on a file whose language delegate is not installed. */
+export class MissingDelegateError extends DcError {
+  readonly info: DelegateInfo;
+  constructor(info: DelegateInfo, message: string) {
+    super("failed", message);
+    this.info = info;
   }
 }
 
@@ -53,12 +73,16 @@ export interface Diagnostic {
   severity: "error" | "warning";
   code: string;
   message: string;
+  /** Only on `missing-delegate`. */
+  delegate?: DelegateInfo;
 }
 
 export interface LintResult {
   schemaVersion: number;
   diagnostics: Diagnostic[];
   summary: { errors: number; warnings: number };
+  /** The delegates named by `missing-delegate` diagnostics, one per name. Computed here, not printed by dc. */
+  missingDelegates: DelegateInfo[];
 }
 
 export interface Options {
@@ -66,11 +90,21 @@ export interface Options {
   gitRoot: boolean;
   timeoutMs?: number;
   run?: Runner;
+  /** Extra environment for dc, such as `DC_DELEGATE_DIR`. */
+  env?: Record<string, string>;
+  /** The editor's language id, passed as `--language-id` (dc ignores ids it does not know). */
+  languageId?: string;
+  /** A dc language name, passed as `--lang`; wins over `languageId`. */
+  lang?: string;
 }
+
+/** A call may start a language delegate, whose cold start (UPX, Windows) is slower than dc alone. */
+const DEFAULT_TIMEOUT_MS = 15000;
 
 export const spawnRunner: Runner = (cmd, args, opts) =>
   new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const env = opts.env ? { ...process.env, ...opts.env } : process.env;
+    const child = spawn(cmd, args, { cwd: opts.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let settled = false;
@@ -128,28 +162,103 @@ function failure(r: RunResult, what: string): DcError {
   return new DcError("failed", `${what}: ${text}`);
 }
 
+/** `--lang` (which wins) or `--language-id`, for the calls on a single buffer that accept them. */
+function languageArgs(o: Options): string[] {
+  if (o.lang) return ["--lang", o.lang];
+  if (o.languageId) return ["--language-id", o.languageId];
+  return [];
+}
+
+function runOpts(o: Options, cwd: string, stdin?: string): RunOptions {
+  return { cwd, stdin, timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS, ...(o.env ? { env: o.env } : {}) };
+}
+
+function isDelegateInfo(v: unknown): v is DelegateInfo {
+  if (typeof v !== "object" || v === null) return false;
+  const d = v as Record<string, unknown>;
+  return ["name", "language", "version", "asset", "url"].every((k) => typeof d[k] === "string");
+}
+
+function tryJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Exit 2 from `dc show` may carry `{"error":{"code","message","delegate"?}}` on stdout. A missing delegate becomes a
+ * MissingDelegateError, a failed one a plain "failed" error with dc's message; anything else is an ordinary failure.
+ */
+function showFailure(r: RunResult): DcError {
+  const v = r.code === 2 ? tryJson(r.stdout) : undefined;
+  const err = typeof v === "object" && v !== null ? (v as { error?: unknown }).error : undefined;
+  if (typeof err === "object" && err !== null) {
+    const { code, message, delegate } = err as { code?: unknown; message?: unknown; delegate?: unknown };
+    if (typeof message === "string") {
+      if (code === "missing-delegate" && isDelegateInfo(delegate)) {
+        const { name, language, version, asset, url } = delegate;
+        return new MissingDelegateError({ name, language, version, asset, url }, message);
+      }
+      if (code === "delegate-failed") return new DcError("failed", `dc show: ${message}`);
+    }
+  }
+  return failure(r, "dc show");
+}
+
 /** `dc show <file>:<line> --stdin`, with the buffer text on stdin. Exit code 0 is the only success. */
 export async function show(o: Options, cwd: string, file: string, line: number, text: string): Promise<ShowResult> {
-  const args = ["show", `${file}:${line}`, "--stdin", ...(o.gitRoot ? ["--git-root"] : [])];
-  const r = await (o.run ?? spawnRunner)(o.path, args, { cwd, stdin: text, timeoutMs: o.timeoutMs ?? 5000 });
-  if (r.code !== 0) throw failure(r, "dc show");
+  const args = ["show", `${file}:${line}`, "--stdin", ...languageArgs(o), ...(o.gitRoot ? ["--git-root"] : [])];
+  const r = await (o.run ?? spawnRunner)(o.path, args, runOpts(o, cwd, text));
+  if (r.code !== 0) throw showFailure(r);
   return parseJson<ShowResult>(r, "dc show");
 }
 
-/** `dc lint --format json --stdin-filename <file>`. Exit code 1 means findings with errors, which is not a failure. */
-export async function lintBuffer(o: Options, cwd: string, file: string, text: string): Promise<LintResult> {
-  const args = ["lint", "--format", "json", "--stdin-filename", file, ...(o.gitRoot ? ["--git-root"] : [])];
-  const r = await (o.run ?? spawnRunner)(o.path, args, { cwd, stdin: text, timeoutMs: o.timeoutMs ?? 5000 });
-  if (r.code !== 0 && r.code !== 1) throw failure(r, "dc lint");
-  return parseJson<LintResult>(r, "dc lint");
+/**
+ * Exit 0 is clean, 1 is findings with errors. Exit 2 with a JSON report means a file could not be checked (a missing
+ * or failed delegate, a bad language override): its findings are a result. Exit 2 without JSON, or any other code,
+ * is a failure.
+ */
+function lintResult(r: RunResult): LintResult {
+  if (r.code === 2 && tryJson(r.stdout) === undefined) throw failure(r, "dc lint");
+  if (r.code !== 0 && r.code !== 1 && r.code !== 2) throw failure(r, "dc lint");
+  const v = parseJson<LintResult>(r, "dc lint");
+  if (!Array.isArray(v.diagnostics)) throw new DcError("bad-output", "dc lint: dc output has no diagnostics list");
+  const seen = new Map<string, DelegateInfo>();
+  for (const d of v.diagnostics) {
+    if (d.code === "missing-delegate" && isDelegateInfo(d.delegate) && !seen.has(d.delegate.name)) {
+      const { name, language, version, asset, url } = d.delegate;
+      seen.set(name, { name, language, version, asset, url });
+    }
+  }
+  return { ...v, missingDelegates: [...seen.values()] };
 }
 
-/** `dc lint --format json <path>` on a file as it is on disk, for sidecars. */
+/** `dc lint --format json --stdin-filename <file>`. */
+export async function lintBuffer(o: Options, cwd: string, file: string, text: string): Promise<LintResult> {
+  const args = ["lint", "--format", "json", "--stdin-filename", file, ...languageArgs(o), ...(o.gitRoot ? ["--git-root"] : [])];
+  return lintResult(await (o.run ?? spawnRunner)(o.path, args, runOpts(o, cwd, text)));
+}
+
+/** `dc lint --format json <path>` on a file as it is on disk, for sidecars. dc refuses `--lang` with paths. */
 export async function lintDisk(o: Options, cwd: string, file: string): Promise<LintResult> {
   const args = ["lint", "--format", "json", ...(o.gitRoot ? ["--git-root"] : []), file];
-  const r = await (o.run ?? spawnRunner)(o.path, args, { cwd, timeoutMs: o.timeoutMs ?? 5000 });
-  if (r.code !== 0 && r.code !== 1) throw failure(r, "dc lint");
-  return parseJson<LintResult>(r, "dc lint");
+  return lintResult(await (o.run ?? spawnRunner)(o.path, args, runOpts(o, cwd)));
+}
+
+/**
+ * Which language flags to pass for a document. A `.h` file is claimed by both c and cpp, so the `dc.headerLanguage`
+ * setting decides it; otherwise the editor's language id, unless it is the meaningless "plaintext".
+ */
+export function languageOptions(
+  file: string,
+  languageId: string | undefined,
+  headerLanguage: string,
+): { lang?: string; languageId?: string } {
+  if (file.toLowerCase().endsWith(".h")) return { lang: headerLanguage };
+  if (languageId && languageId !== "plaintext") return { languageId };
+  return {};
 }
 
 /** True for `.dc.yaml` and `.<name>.dc.yaml` file names. */

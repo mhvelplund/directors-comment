@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "missing-delegate",
+    "delegate": {
+      "asset": "dc-rust-x86_64-pc-windows-msvc.exe",
+      "language": "rust",
+      "name": "dc-rust",
+      "url": "https://github.com/mhvelplund/directors-comment/releases/download/v0.3.0/dc-rust-x86_64-pc-windows-msvc.exe",
+      "version": "0.3.0"
+    },
+    "message": "main.rs: rust files need the dc-rust delegate (version 0.3.0), which was not found in DC_DELEGATE_DIR or on PATH; download dc-rust-x86_64-pc-windows-msvc.exe and put it in one of those directories"
+  },
+  "schemaVersion": 1
+}

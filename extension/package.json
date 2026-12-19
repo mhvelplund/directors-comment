@@ -57,6 +57,12 @@
           "type": "boolean",
           "default": false,
           "description": "Pass --git-root to dc: a directory containing .git also ends the sidecar search."
+        },
+        "dc.headerLanguage": {
+          "type": "string",
+          "default": "cpp",
+          "enum": ["cpp", "c"],
+          "description": "The language of .h files, which both C and C++ use. dc reads them with this language's delegate (dc-cpp or dc-c) whatever language mode the editor shows."
         }
       }
     },

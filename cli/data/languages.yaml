@@ -1,0 +1,32 @@
+# Language registry: the key is the language name, which is also the delegate
+# suffix (rust means dc-rust). Endings are matched case-insensitively.
+go:
+  extensions: [.go]
+  language_ids: [go]
+rust:
+  extensions: [.rs]
+  language_ids: [rust]
+typescript:
+  extensions: [.ts, .mts, .cts, .tsx]
+  language_ids: [typescript, typescriptreact]
+javascript:
+  extensions: [.js, .mjs, .cjs, .jsx]
+  language_ids: [javascript, javascriptreact]
+python:
+  extensions: [.py]
+  language_ids: [python]
+c:
+  extensions: [.c, .h]
+  language_ids: [c]
+cpp:
+  extensions: [.cc, .cpp, .cxx, .hh, .hpp, .hxx, .h]
+  language_ids: [cpp]
+shell:
+  extensions: [.sh, .bash]
+  language_ids: [shellscript]
+  shebangs: [sh, bash]
+markdown:
+  extensions: [.md, .markdown]
+  language_ids: [markdown]
+prefer:
+  .h: cpp

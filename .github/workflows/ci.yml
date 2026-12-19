@@ -29,15 +29,20 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Lint, test, build the extension
         run: mise run check
-      - name: Static musl build (Linux release target)
+      # The release workflow only runs on main, so its asset naming (dist) and the delegate smoke test also run here,
+      # for one target, on every pull request.
+      - name: Static musl build (Linux release target), dist and delegate smoke test
         if: runner.os == 'Linux'
         env:
           CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+          TARGET: x86_64-unknown-linux-musl
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
           rustup target add "$CARGO_BUILD_TARGET"
           mise run build:release
           cli/target/$CARGO_BUILD_TARGET/release/dc --version
+          mise run dist
+          bash scripts/smoke-delegates.sh dist
 
   # The squash-merge commit takes the pull request title, and commitizen derives the release from it.
   pr-title:
