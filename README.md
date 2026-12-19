@@ -1,5 +1,6 @@
 # directors-comment
-Keep rich code commentary out of your source: tiny anchors in comments point to markdown notes in a YAML sidecar that humans and AI agents can read on demand.
+Keep rich code commentary out of your source: tiny anchors in comments point to markdown notes in a YAML sidecar that
+humans and AI agents can read on demand.
 
 See [the specification](docs/specification.md) and the [milestones](docs/milestones.md).
 
@@ -8,11 +9,11 @@ See [the specification](docs/specification.md) and the [milestones](docs/milesto
 Everything is prebuilt on the [releases page](https://github.com/mhvelplund/directors-comment/releases/latest); you need
 no toolchain. Each release has:
 
-| Asset | For |
-|---|---|
-| `directors-comment-<platform>-<version>.vsix` | VS Code extension with `dc` bundled; platforms `linux-x64`, `darwin-arm64`, `win32-x64` |
-| `dc-x86_64-unknown-linux-musl`, `dc-aarch64-apple-darwin`, `dc-x86_64-pc-windows-msvc.exe` | the `dc` CLI alone |
-| `SHA256SUMS` | checksums of the binaries |
+| Asset                                                                                      | For                                                                                     |
+|--------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `directors-comment-<platform>-<version>.vsix`                                              | VS Code extension with `dc` bundled; platforms `linux-x64`, `darwin-arm64`, `win32-x64` |
+| `dc-x86_64-unknown-linux-musl`, `dc-aarch64-apple-darwin`, `dc-x86_64-pc-windows-msvc.exe` | the `dc` CLI alone                                                                      |
+| `SHA256SUMS`                                                                               | checksums of the binaries                                                               |
 
 **VS Code:** download the VSIX for your platform, then install it with
 
