@@ -14,7 +14,7 @@ Releases are automatic. Merging to `main` publishes a release when the merged co
    |---|---|
    | `fix` | patch release |
    | `feat` | minor release |
-   | `feat!` | major release (minor while the version is below 1.0) |
+   | `feat!` | major release |
    | `chore` | no release |
 
 3. If a release is due, commitizen updates the version files and `CHANGELOG.md`, makes a `chore(release): X → Y [skip ci]`
@@ -43,8 +43,8 @@ of [M5](milestones/m5-everything-else.md#publishing-the-vsix).
 
 ## Versioning policy
 
-[Semantic Versioning](https://semver.org). The version stays `0.x` until format v1 has been used in anger; until then a
-breaking change bumps the minor version. `dc --version` prints the version and the format version (`dc 0.2.0 (format 1)`);
+[Semantic Versioning](https://semver.org). The project reached `1.0.0` with the language delegates, so a
+breaking change bumps the major version. `dc --version` prints the version and the format version (`dc 1.0.0 (format 1)`);
 the format version changes only with the specification. The extension has the same version as the tag, and its
 `dcVersion` field names the `dc` it bundles (always the same).
 

@@ -898,7 +898,8 @@ fn dc_stdin_in(dir: &Path, args: &[&str], input: &str) -> (i32, String, String) 
     use std::process::Stdio;
     let mut child =
         dc_cmd().args(args).current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    // dc may fail before it reads stdin (a bad override, say): a broken pipe is then expected, not an error.
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
     let out = child.wait_with_output().unwrap();
     (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
 }
