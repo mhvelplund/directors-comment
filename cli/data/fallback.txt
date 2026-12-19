@@ -1,0 +1,52 @@
+# Fallback delimiter table: used when no tree-sitter grammar is bundled for a file.
+# One entry per line: <extension> followed by any number of delimiters.
+#   line=<delim>            single-line comment
+#   block=<open>,<close>    block comment
+# The table is data, not code: adding a language needs no new release logic.
+# Extensions are matched case-insensitively against the end of the file name.
+.py      line=#
+.pyi     line=#
+.rb      line=#
+.sh      line=#
+.bash    line=#
+.zsh     line=#
+.fish    line=#
+.pl      line=#
+.r       line=#
+.ps1     line=# block=<#,#>
+.yaml    line=#
+.yml     line=#
+.toml    line=#
+.dockerfile line=#
+.js      line=// block=/*,*/
+.mjs     line=// block=/*,*/
+.cjs     line=// block=/*,*/
+.jsx     line=// block=/*,*/
+.c       line=// block=/*,*/
+.h       line=// block=/*,*/
+.cc      line=// block=/*,*/
+.cpp     line=// block=/*,*/
+.cxx     line=// block=/*,*/
+.hh      line=// block=/*,*/
+.hpp     line=// block=/*,*/
+.hxx     line=// block=/*,*/
+.java    line=// block=/*,*/
+.cs      line=// block=/*,*/
+.kt      line=// block=/*,*/
+.swift   line=// block=/*,*/
+.scala   line=// block=/*,*/
+.dart    line=// block=/*,*/
+.php     line=// line=# block=/*,*/
+.scss    line=// block=/*,*/
+.css     block=/*,*/
+.sql     line=-- block=/*,*/
+.lua     line=-- block=--[[,]]
+.hs      line=-- block={-,-}
+.html    block=<!--,-->
+.htm     block=<!--,-->
+.xml     block=<!--,-->
+.svg     block=<!--,-->
+.vue     block=<!--,-->
+.ini     line=;
+.lisp    line=;
+.clj     line=;

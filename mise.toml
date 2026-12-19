@@ -1,0 +1,38 @@
+# Every CLI dependency and runtime of this repository is pinned here.
+# `mise install` provisions them; CI uses the same file.
+# Node.js is added in milestone 2, when the VS Code extension arrives.
+
+[tools]
+rust = { version = "1.100.1", components = "rustfmt,clippy" }
+
+[env]
+_.path = ["{{config_root}}/cli/target/debug"]
+
+[tasks.build]
+description = "Build the dc binary (debug)"
+dir = "cli"
+run = "cargo build"
+
+[tasks."build:release"]
+description = "Build the size-optimized dc binary"
+dir = "cli"
+run = "cargo build --release"
+
+[tasks.test]
+description = "Run unit and end-to-end tests"
+dir = "cli"
+run = "cargo test"
+
+[tasks.fmt]
+description = "Format the Rust code"
+dir = "cli"
+run = "cargo fmt"
+
+[tasks.lint]
+description = "Check formatting and run clippy"
+dir = "cli"
+run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
+
+[tasks.check]
+description = "Everything CI runs"
+depends = ["lint", "test"]

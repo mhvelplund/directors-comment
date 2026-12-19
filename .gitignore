@@ -1,1 +1,3 @@
 /.ignore/
+/cli/target/
+/.claude/worktrees/

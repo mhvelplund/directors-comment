@@ -1,0 +1,6 @@
+"0": |
+  This is the Azure DevOps provider plugin's entry point.
+
+  * `ado.ExecRunner` executes Azure DevOps CLI (az) commands.
+  * `protocol.Serve(...)` starts the plugin protocol.
+"1": Wires Azure DevOps support together and hands control to the provider protocol

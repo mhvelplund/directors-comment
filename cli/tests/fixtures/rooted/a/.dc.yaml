@@ -1,0 +1,4 @@
+root: true
+---
+b/f.py:
+  k: from root

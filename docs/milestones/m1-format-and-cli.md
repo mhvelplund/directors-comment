@@ -91,3 +91,24 @@ milestone and written back into the spec (which then moves from Draft v0.1 to fo
   selection a build-time feature early, and record the sizes for M5.
 - **Schema churn.** Changing the JSON after M2 starts costs the extension and skill work. Mitigation: freeze the schema
   at the end of this milestone and version it with a `schemaVersion` field.
+
+## Outcome
+
+Implemented in `cli/`. Decisions made while settling the format, all recorded in the spec:
+
+- **`dc show` JSON:** `schemaVersion`, `file`, `line`, `comments[]` and `warnings[]`. Anchors with no comment are listed
+  with `null` text, so an agent can tell them from no anchor. See
+  [`dc show` output](../specification.md#dc-show-output-format-v1).
+- **`dc lint` exit codes:** 0 clean (warnings allowed), 1 errors found, 2 usage or I/O error. Findings are available as
+  text or JSON (`--format json`), which M2 uses for diagnostics.
+- **Sidecar naming:** per-file sidecars are `.<name>.dc.yaml`. The infix stops the orphan check from flagging unrelated
+  hidden YAML files, and it matches the per-directory `.dc.yaml`.
+- **Grammars:** Go, Rust, TypeScript (`.ts`, `.mts`, `.cts`, `.tsx`) and Markdown. Everything else with an entry in
+  `cli/data/fallback.txt` (which is data) uses the fallback and says so.
+
+Known gaps, left for later milestones:
+
+- No `--stdin` yet, so editors cannot check unsaved buffers. Decide in M2 and add it to the CLI there.
+- The release binary is about 5.3 MB on Windows x86-64 with four grammars. The budget is an M5 item.
+- Shell files with a `sh` shebang and no extension are not detected.
+- Windows is built and tested locally only. Linux and macOS builds arrive with CI in M3.

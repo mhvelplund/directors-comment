@@ -1,0 +1,177 @@
+//! End-to-end tests of the `dc` binary against fixtures that mirror the
+//! examples in docs/specification.md.
+
+use serde_json::Value;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// Runs `dc` inside a fixture directory. Returns (exit code, stdout, stderr).
+fn dc(dir: &str, args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_dc")).args(args).current_dir(fixtures().join(dir)).output().unwrap();
+    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
+}
+
+fn show(dir: &str, target: &str, extra: &[&str]) -> Value {
+    let mut args = vec!["show", target];
+    args.extend(extra);
+    let (code, out, err) = dc(dir, &args);
+    assert_eq!(code, 0, "{err}");
+    serde_json::from_str(&out).unwrap()
+}
+
+fn ids(v: &Value) -> Vec<&str> {
+    v["comments"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn show_spec_go_example() {
+    let v = show("spec", "src/main.go:13", &[]);
+    assert_eq!(v["schemaVersion"], 1);
+    assert_eq!(v["file"], "src/main.go");
+    assert_eq!(v["line"], 13);
+    let c = v["comments"].as_array().unwrap();
+    assert_eq!(c.len(), 2);
+    assert_eq!(c[0]["id"], "1");
+    assert_eq!(c[0]["kind"], "point");
+    assert_eq!((&c[0]["startLine"], &c[0]["endLine"]), (&Value::from(13), &Value::from(13)));
+    assert_eq!(c[0]["summary"], "Wires Azure DevOps support together and hands control to the provider protocol");
+    assert_eq!(c[0]["source"], "src/.main.go.dc.yaml");
+    assert_eq!(c[1]["id"], "0");
+    assert_eq!(c[1]["kind"], "span");
+    assert_eq!((&c[1]["startLine"], &c[1]["endLine"]), (&Value::from(10), &Value::from(15)));
+    assert_eq!(c[1]["summary"], "This is the Azure DevOps provider plugin's entry point.");
+    assert!(c[1]["comment"].as_str().unwrap().contains("* `ado.ExecRunner` executes"));
+    assert_eq!(v["warnings"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn show_returns_only_what_covers_the_line() {
+    assert_eq!(ids(&show("spec", "src/main.go:11", &[])), vec!["0"]);
+    assert!(ids(&show("spec", "src/main.go:3", &[])).is_empty());
+}
+
+#[test]
+fn show_overlapping_spans_in_the_fallback_and_reports_it() {
+    let v = show("spec", "overlap.py:5", &[]);
+    assert_eq!(ids(&v), vec!["gamma", "beta"]);
+    assert_eq!(v["comments"][0]["source"], ".dc.yaml");
+    assert!(v["warnings"][0].as_str().unwrap().contains("fallback"));
+    assert_eq!(ids(&show("spec", "overlap.py:3", &[])), vec!["alpha", "beta"]);
+}
+
+#[test]
+fn show_markdown_ignores_fences() {
+    assert_eq!(ids(&show("spec", "doc.md:4", &[])), vec!["intro"]);
+    assert!(ids(&show("spec", "doc.md:7", &[])).is_empty());
+}
+
+#[test]
+fn show_rust_and_typescript_grammars() {
+    assert_eq!(ids(&show("spec", "lib.rs:3", &[])), vec!["add"]);
+    // The string literal containing an anchor is ignored; the real one counts.
+    assert_eq!(ids(&show("spec", "app.ts:3", &[])), vec!["real"]);
+    assert!(ids(&show("spec", "app.ts:1", &[])).is_empty());
+}
+
+#[test]
+fn nearer_sidecar_overrides_a_farther_one_per_id() {
+    let v = show("layers", "sub/mod.py:2", &[]);
+    assert_eq!(v["comments"][0]["comment"], "child a");
+    assert_eq!(v["comments"][0]["source"], "sub/.dc.yaml");
+    let v = show("layers", "sub/mod.py:4", &[]);
+    assert_eq!(v["comments"][0]["comment"], "parent b");
+    assert_eq!(v["comments"][0]["source"], ".dc.yaml");
+}
+
+#[test]
+fn root_marker_stops_the_search_but_is_still_searched() {
+    let v = show("rooted", "a/b/f.py:2", &[]);
+    assert_eq!(v["comments"][0]["comment"], "from root");
+}
+
+#[test]
+fn show_errors_exit_2() {
+    assert_eq!(dc("spec", &["show", "nope.py:1"]).0, 2);
+    assert_eq!(dc("spec", &["show", "src/main.go"]).0, 2);
+    assert_eq!(dc("spec", &["show", "x.json:1"]).0, 2);
+    assert_eq!(dc("spec", &["show"]).0, 2);
+    assert_eq!(dc("spec", &["bogus"]).0, 2);
+}
+
+#[test]
+fn lint_clean_fixture_passes() {
+    let (code, out, _) = dc("spec", &["lint"]);
+    assert_eq!(code, 0, "{out}");
+    // Only the fallback notices: no errors.
+    assert!(!out.contains("error["), "{out}");
+}
+
+#[test]
+fn lint_reports_every_syntax_error_in_the_spec() {
+    let (code, out, _) = dc("errors", &["lint"]);
+    assert_eq!(code, 1);
+    for want in ["unclosed-span", "unopened-span", "close-before-open", "duplicate-id", "malformed-tag", "shared-comment", "dangling-point"]
+    {
+        assert!(out.contains(&format!("error[{want}]")), "missing {want} in:\n{out}");
+    }
+    assert!(out.contains("bad.py:1:1: error[unclosed-span]"), "{out}");
+}
+
+#[test]
+fn lint_json_format() {
+    let (code, out, _) = dc("errors", &["lint", "--format", "json"]);
+    assert_eq!(code, 1);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["schemaVersion"], 1);
+    assert_eq!(v["summary"]["errors"], 7);
+    let d = &v["diagnostics"][0];
+    assert_eq!((d["file"].as_str(), d["line"].as_u64(), d["severity"].as_str()), (Some("bad.py"), Some(1), Some("error")));
+}
+
+#[test]
+fn lint_sidecar_consistency() {
+    let (code, out, _) = dc("orphans", &["lint"]);
+    assert_eq!(code, 1);
+    assert!(out.contains(".gone.py.dc.yaml:1:1: error[orphan-sidecar]"), "{out}");
+    assert!(out.contains(".one.py.dc.yaml:2:1: error[unanchored-entry]: id `stale`"), "{out}");
+    assert!(out.contains("error[orphan-sidecar-entry]") && out.contains("missing.py"), "{out}");
+    assert!(out.contains("error[bad-path]") && out.contains("../escape.py"), "{out}");
+    assert!(out.contains("warning[unknown-metadata]"), "{out}");
+}
+
+#[test]
+fn lint_warns_about_shadowed_entries() {
+    let (code, out, _) = dc("layers", &["lint"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("warning[shadowed]") && out.contains("`a`"), "{out}");
+}
+
+#[test]
+fn lint_warns_about_anchors_without_comments() {
+    let dir = std::env::temp_dir().join(format!("dc-it-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("x.py"), "# <dc a/>\nx = 1\n").unwrap();
+    let (code, out, _) = {
+        let o = Command::new(env!("CARGO_BIN_EXE_dc")).args(["lint"]).current_dir(&dir).output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string(), ())
+    };
+    assert_eq!(code, 0);
+    assert!(out.contains("warning[missing-comment]"), "{out}");
+}
+
+#[test]
+fn lint_bad_paths_exit_2() {
+    assert_eq!(dc("spec", &["lint", "does-not-exist"]).0, 2);
+    assert_eq!(dc("spec", &["lint", "--nope"]).0, 2);
+}
+
+#[test]
+fn version_reports_format() {
+    let (code, out, _) = dc(".", &["--version"]);
+    assert_eq!(code, 0);
+    assert!(out.starts_with("dc ") && out.contains("(format 1)"), "{out}");
+}

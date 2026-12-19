@@ -1,0 +1,272 @@
+//! `dc lint [path...]`: syntax and consistency checks.
+
+use crate::doc::{self, Severity};
+use crate::resolve::{Resolver, hits};
+use crate::scan::{self, ScanError};
+use crate::sidecar::{self, Body};
+use crate::util::{abs, display, find_key_line};
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub file: String,
+    pub line: usize,
+    pub col: usize,
+    pub severity: Severity,
+    pub code: &'static str,
+    pub message: String,
+}
+
+const SKIP_DIRS: [&str; 3] = [".git", "node_modules", "target"];
+
+struct Linter {
+    resolver: Resolver,
+    findings: Vec<Finding>,
+    /// Ids anchored in each source file; `None` if the file cannot be read or scanned.
+    ids: HashMap<PathBuf, Option<HashSet<String>>>,
+}
+
+pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
+    let mut files: Vec<(PathBuf, bool)> = Vec::new();
+    for p in paths {
+        let path = abs(Path::new(p));
+        if path.is_dir() {
+            walk(&path, &mut files).map_err(|e| format!("{p}: {e}"))?;
+        } else if path.is_file() {
+            files.push((path, true));
+        } else {
+            return Err(format!("{p}: no such file or directory"));
+        }
+    }
+    let mut l = Linter { resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
+    let (sidecars, sources): (Vec<_>, Vec<_>) =
+        files.into_iter().partition(|(p, _)| p.file_name().is_some_and(|n| crate::lang::is_sidecar_name(&n.to_string_lossy())));
+    for (p, explicit) in &sources {
+        l.source(p, *explicit);
+    }
+    for (p, _) in &sidecars {
+        l.sidecar(p);
+    }
+    let mut f = l.findings;
+    f.sort_by(|a, b| {
+        (&a.file, a.line, a.col, a.severity != Severity::Error, a.code).cmp(&(
+            &b.file,
+            b.line,
+            b.col,
+            b.severity != Severity::Error,
+            b.code,
+        ))
+    });
+    f.dedup();
+    Ok(f)
+}
+
+fn walk(dir: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let t = e.file_type()?;
+        let name = e.file_name().to_string_lossy().to_string();
+        if t.is_dir() {
+            if !SKIP_DIRS.contains(&name.as_str()) {
+                walk(&e.path(), out)?;
+            }
+        } else if t.is_file() {
+            out.push((e.path(), false));
+        }
+    }
+    Ok(())
+}
+
+impl Linter {
+    fn add(&mut self, file: &Path, line: usize, col: usize, severity: Severity, code: &'static str, message: String) {
+        self.findings.push(Finding { file: display(file), line, col, severity, code, message });
+    }
+
+    fn source(&mut self, path: &Path, explicit: bool) {
+        let src = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                self.ids.insert(path.to_path_buf(), None);
+                if explicit || crate::lang::detect(path).is_supported() {
+                    self.add(path, 1, 1, Severity::Error, "unreadable", format!("cannot read file: {e}"));
+                }
+                return;
+            }
+        };
+        let scan = match scan::scan(path, &src) {
+            Ok(s) => s,
+            Err(ScanError::Unsupported) => {
+                self.ids.insert(path.to_path_buf(), None);
+                if explicit {
+                    self.add(
+                        path,
+                        1,
+                        1,
+                        Severity::Warning,
+                        "unsupported",
+                        "unsupported file type (no grammar and no fallback entry); not checked".into(),
+                    );
+                }
+                return;
+            }
+            Err(ScanError::Grammar(why)) => {
+                self.ids.insert(path.to_path_buf(), None);
+                self.add(path, 1, 1, Severity::Error, "grammar-error", why);
+                return;
+            }
+        };
+        let doc = doc::analyze(&scan);
+        self.ids.insert(path.to_path_buf(), Some(doc.ids.clone()));
+        for d in &doc.diags {
+            self.add(path, d.line, d.col, d.severity, d.code, d.message.clone());
+        }
+        if doc.ids.is_empty() && doc.diags.is_empty() {
+            return;
+        }
+        if scan.fallback {
+            self.add(
+                path,
+                1,
+                1,
+                Severity::Warning,
+                "fallback-scan",
+                "scanned with the fallback delimiter table (no grammar); strings that look like comments are not told apart".into(),
+            );
+        }
+        if scan.parse_errors {
+            self.add(path, 1, 1, Severity::Warning, "parse-errors", "the file did not parse cleanly; comments were still read".into());
+        }
+        let (layers, _) = self.resolver.layers(path);
+        for item in &doc.items {
+            let found = hits(&layers, &item.id);
+            match found.as_slice() {
+                [] => self.add(
+                    path,
+                    item.line,
+                    item.col,
+                    Severity::Warning,
+                    "missing-comment",
+                    format!("anchor `{}` has no comment in any sidecar", item.id),
+                ),
+                [_] => {}
+                [first, rest @ ..] => {
+                    let others: Vec<String> = rest.iter().map(|h| display(&h.source)).collect();
+                    self.add(
+                        path,
+                        item.line,
+                        item.col,
+                        Severity::Warning,
+                        "shadowed",
+                        format!("comment for `{}` in {} shadows {}", item.id, display(&first.source), others.join(", ")),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Ids anchored in a source file, scanning it if needed.
+    fn ids_of(&mut self, path: &Path) -> Option<HashSet<String>> {
+        if !self.ids.contains_key(path) {
+            let ids = std::fs::read_to_string(path).ok().and_then(|s| scan::scan(path, &s).ok()).map(|s| doc::analyze(&s).ids);
+            self.ids.insert(path.to_path_buf(), ids);
+        }
+        self.ids[path].clone()
+    }
+
+    fn sidecar(&mut self, path: &Path) {
+        let sc = match self.resolver.load(path) {
+            Some(Ok(sc)) => sc,
+            Some(Err(e)) => return self.add(path, 1, 1, Severity::Error, "bad-sidecar", e),
+            None => return,
+        };
+        for k in &sc.unknown_meta {
+            let line = find_key_line(&sc.text, k, 1);
+            self.add(path, line, 1, Severity::Warning, "unknown-metadata", format!("unknown metadata attribute `{k}` is ignored"));
+        }
+        let dir = path.parent().unwrap_or(Path::new("."));
+        match &sc.body {
+            Body::PerFile(entries) => {
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                let Some(source_name) = sidecar::source_of(&name) else { return };
+                let source = dir.join(source_name);
+                if !source.is_file() {
+                    return self.add(
+                        path,
+                        1,
+                        1,
+                        Severity::Error,
+                        "orphan-sidecar",
+                        format!("no source file `{source_name}` next to this sidecar"),
+                    );
+                }
+                self.check_entries(path, &sc.text, 1, &source, entries.keys());
+            }
+            Body::PerDir(files) => {
+                for (rel, entries) in files {
+                    let line = find_key_line(&sc.text, rel, 1);
+                    if rel.is_empty()
+                        || rel.starts_with('/')
+                        || rel.contains('\\')
+                        || rel.contains(':')
+                        || rel.split('/').any(|s| s == ".." || s.is_empty())
+                    {
+                        self.add(
+                            path,
+                            line,
+                            1,
+                            Severity::Error,
+                            "bad-path",
+                            format!("`{rel}` must be a relative path with `/` separators and no `..`"),
+                        );
+                        continue;
+                    }
+                    let source = dir.join(rel);
+                    if !source.is_file() {
+                        self.add(
+                            path,
+                            line,
+                            1,
+                            Severity::Error,
+                            "orphan-sidecar-entry",
+                            format!("no source file `{rel}` below this sidecar"),
+                        );
+                        continue;
+                    }
+                    self.check_entries(path, &sc.text, line, &source, entries.keys());
+                }
+            }
+        }
+    }
+
+    fn check_entries<'a>(&mut self, sidecar: &Path, text: &str, from: usize, source: &Path, keys: impl Iterator<Item = &'a String>) {
+        let Some(anchored) = self.ids_of(source) else { return };
+        for id in keys {
+            if !anchored.contains(id) {
+                let line = find_key_line(text, id, from);
+                self.add(sidecar, line, 1, Severity::Error, "unanchored-entry", format!("id `{id}` has no anchor in {}", display(source)));
+            }
+        }
+    }
+}
+
+pub fn render_text(findings: &[Finding]) -> String {
+    findings.iter().map(|f| format!("{}:{}:{}: {}[{}]: {}\n", f.file, f.line, f.col, f.severity.as_str(), f.code, f.message)).collect()
+}
+
+pub fn render_json(findings: &[Finding]) -> String {
+    let (errors, warnings) = counts(findings);
+    let diagnostics: Vec<_> = findings
+        .iter()
+        .map(|f| json!({ "file": f.file, "line": f.line, "column": f.col, "severity": f.severity.as_str(), "code": f.code, "message": f.message }))
+        .collect();
+    let v = json!({ "schemaVersion": crate::FORMAT_VERSION, "diagnostics": diagnostics, "summary": { "errors": errors, "warnings": warnings } });
+    serde_json::to_string_pretty(&v).unwrap()
+}
+
+pub fn counts(findings: &[Finding]) -> (usize, usize) {
+    let errors = findings.iter().filter(|f| f.severity == Severity::Error).count();
+    (errors, findings.len() - errors)
+}
