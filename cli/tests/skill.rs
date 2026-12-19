@@ -17,7 +17,7 @@ fn scenarios() -> PathBuf {
 }
 
 fn skill_dir() -> PathBuf {
-    repo().join(".claude/skills/directors-comments")
+    repo().join("skills/directors-comments")
 }
 
 fn scenario_names() -> Vec<String> {
