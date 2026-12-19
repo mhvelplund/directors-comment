@@ -176,9 +176,11 @@ fn prepare<'a>(registry: &Registry, path: &Path, src: &'a str, lang: Option<&str
 /// A context whose delegates are the ones `cargo build --workspace` put next to this test binary.
 #[cfg(test)]
 pub(crate) fn test_ctx() -> Ctx {
-    // Unit-test binaries live in target/<profile>/deps, the delegates in target/<profile>.
+    // Where the unit-test binary sits depends on the cargo version and on CARGO_BUILD_TARGET (target/<profile>/deps,
+    // or target/<triple>/<profile>/build/<pkg>/<hash>/out), so look upwards for the directory holding the delegates.
     let exe = std::env::current_exe().unwrap();
-    let dir = exe.parent().and_then(Path::parent).unwrap().to_path_buf();
+    let probe = format!("dc-go{}", std::env::consts::EXE_SUFFIX);
+    let dir = exe.ancestors().skip(1).find(|d| d.join(&probe).is_file()).unwrap_or_else(|| exe.parent().unwrap()).to_path_buf();
     let cfg = DelegateConfig { dirs: vec![dir], ..DelegateConfig::from_env(None) };
     Ctx { delegates: Delegates::new(cfg), ..Ctx::new(None) }
 }
