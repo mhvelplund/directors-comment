@@ -59,6 +59,10 @@ M3.
 ## Dependencies and risks
 
 - Depends on M1 (JSON schema and `dc` binary).
+- **Outcome:** `dc show --stdin` and `dc lint --stdin-filename <file>` were added for unsaved buffers (additive, no
+  schema or exit-code change). The panel and hover run `dc show` per cursor line, cached per document version and line;
+  a whole-file mode was not needed. Rendering and the VS Code wiring were checked by unit tests and the VSIX build,
+  not in a live editor.
 - **Latency of spawning a process** on every cursor move. Mitigation: debounce, cache, and ask `dc` for the whole file's
   anchors once rather than per line if needed (this may add a mode to the CLI, to be agreed with M1's schema).
 - **Unsaved buffers.** `dc` reads from disk, so the extension must handle edits not yet saved, for example by piping the

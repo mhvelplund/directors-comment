@@ -1,0 +1,17 @@
+{
+  "diagnostics": [
+    {
+      "code": "unclosed-span",
+      "column": 1,
+      "file": "src/main.go",
+      "line": 2,
+      "message": "opening tag `0` has no closing tag",
+      "severity": "error"
+    }
+  ],
+  "schemaVersion": 1,
+  "summary": {
+    "errors": 1,
+    "warnings": 0
+  }
+}

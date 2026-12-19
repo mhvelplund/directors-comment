@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `dc` is the reference CLI for "Director's Comments": tiny anchors in source comments point to markdown notes stored in
 YAML sidecars. `docs/specification.md` defines the behavior; `docs/milestones.md` slices the work (M1, the format and
-CLI, is done; the VS Code extension, CI/release, agent skill and extras follow).
+CLI, and M2, the VS Code extension, are done; CI/release, agent skill and extras follow).
 
 ## Commands
 
@@ -24,7 +24,13 @@ cd cli && cargo test --test cli    # end-to-end tests only (also: --test schema)
 ```
 
 CLI: `dc show <file>:<line>` (JSON of comments covering that line) and `dc lint [--format json] [path...]`. Exit codes:
-0 ok, 1 `dc lint` found errors, 2 usage error or unreadable file.
+0 ok, 1 `dc lint` found errors, 2 usage error or unreadable file. `dc show --stdin` and `dc lint --stdin-filename <file>`
+read the source text from stdin (unsaved editor buffers); sidecars still come from disk.
+
+Extension (`extension/`, TypeScript, Node pinned in `mise.toml`): `mise run ext:test | ext:lint | ext:build |
+ext:package` (the VSIX). `check` includes the extension. Tests run with Node's built-in runner and type stripping, so use
+only erasable TypeScript syntax (no parameter properties or enums). Modules without a `vscode` import (`dc.ts`,
+`anchors.ts`, `render.ts`, `cache.ts`) hold the logic and are tested directly; the rest wires them to VS Code.
 
 ## Architecture
 
@@ -51,7 +57,8 @@ checked against fixtures in `cli/tests/schema.rs`.
   `schema/`, and the tests together.
 - End-to-end tests in `cli/tests/cli.rs` run the built binary inside `cli/tests/fixtures/<dir>`; the `spec` fixture
   mirrors examples from the specification. Add a fixture directory for each new scenario.
-- The planned VS Code extension runs `dc` as a subprocess and renders its JSON; rules live only in the CLI.
+- The VS Code extension runs `dc` as a subprocess and renders its JSON; rules live only in the CLI. Do not port rules
+  into TypeScript.
 - Tool and runtime versions live only in `mise.toml`; CI installs from it.
 - Git commit messages (and PR titles) always follow [Conventional Commits](https://www.conventionalcommits.org):
   `type(scope): subject`. Only four types are used: `feat` (minor), `fix` (patch), `chore` (no release) and `feat!`

@@ -16,8 +16,8 @@ mise run build      # debug build of cli/target/debug/dc
 Building the tree-sitter grammars needs a C compiler: MSVC build tools on Windows, Xcode command line tools on macOS,
 and `gcc` or `clang` on Linux.
 
-Sidecars have JSON Schemas in [`schema/`](schema), for editors with YAML schema support. To use them in VS Code with the
-YAML extension, add to your settings:
+Sidecars have JSON Schemas in [`schema/`](schema), for editors with YAML schema support. The VS Code extension below
+registers them itself. To use them without it, with the YAML extension, add to your settings:
 
 ```json
 "yaml.schemas": {
@@ -26,12 +26,26 @@ YAML extension, add to your settings:
 }
 ```
 
+## VS Code extension
+
+[`extension/`](extension) is a TypeScript extension that runs `dc` and shows its output: a side panel that follows the
+cursor, hovers, diagnostics (also for unsaved edits), *Go to Comment* and *Insert Anchor* commands, and the sidecar
+schemas. It needs `dc` on `PATH` or in the `dc.path` setting.
+
+```sh
+mise run ext:test       # unit tests; also runs against cli/target/debug/dc if built (mise run build)
+mise run ext:package    # builds extension/directors-comment-<version>.vsix
+code --install-extension extension/directors-comment-0.1.0.vsix
+```
+
 ## Using `dc`
 
 ```sh
 dc show src/main.go:13     # JSON: every comment covering that line
 dc lint                    # check anchors and sidecars below the current directory
 dc lint --format json src  # machine-readable findings
+dc show f.go:3 --stdin < f.go                       # read the text from stdin, for unsaved editor buffers
+dc lint --stdin-filename f.go < f.go                # likewise: check stdin as f.go
 ```
 
 Exit codes: `0` success, `1` `dc lint` found errors, `2` usage error or unreadable file.

@@ -1,0 +1,26 @@
+{
+  "comments": [
+    {
+      "comment": "Wires Azure DevOps support together and hands control to the provider protocol",
+      "endLine": 13,
+      "id": "1",
+      "kind": "point",
+      "source": "src/.main.go.dc.yaml",
+      "startLine": 13,
+      "summary": "Wires Azure DevOps support together and hands control to the provider protocol"
+    },
+    {
+      "comment": "This is the Azure DevOps provider plugin's entry point.\n\n* `ado.ExecRunner` executes Azure DevOps CLI (az) commands.\n* `protocol.Serve(...)` starts the plugin protocol.\n",
+      "endLine": 15,
+      "id": "0",
+      "kind": "span",
+      "source": "src/.main.go.dc.yaml",
+      "startLine": 10,
+      "summary": "This is the Azure DevOps provider plugin's entry point."
+    }
+  ],
+  "file": "src/main.go",
+  "line": 13,
+  "schemaVersion": 1,
+  "warnings": []
+}

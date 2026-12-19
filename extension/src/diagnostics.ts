@@ -1,0 +1,64 @@
+import * as path from "node:path";
+import * as vscode from "vscode";
+import { debounce } from "./cache.ts";
+import * as dc from "./dc.ts";
+import { report, type Service } from "./service.ts";
+
+/** Publishes `dc lint` findings as editor diagnostics, for unsaved text as well as saved. */
+export function registerDiagnostics(svc: Service, out: vscode.OutputChannel): vscode.Disposable & { relintAll(): void } {
+  const collection = vscode.languages.createDiagnosticCollection("dc");
+  const latest = new Map<string, number>();
+
+  async function lint(doc: vscode.TextDocument): Promise<void> {
+    if (doc.uri.scheme !== "file") return;
+    const key = doc.uri.toString();
+    const version = doc.version;
+    latest.set(key, version);
+    const cwd = svc.cwdFor(doc);
+    try {
+      const sidecar = dc.isSidecarName(path.basename(doc.uri.fsPath));
+      // Sidecars are linted as saved, because dc reads them from disk. Sources are linted from the buffer.
+      const r = sidecar
+        ? await dc.lintDisk(svc.options(), cwd, doc.uri.fsPath)
+        : await dc.lintBuffer(svc.options(), cwd, doc.uri.fsPath, doc.getText());
+      if (latest.get(key) !== version || doc.isClosed) return; // a newer edit superseded this run
+      const here = path.resolve(doc.uri.fsPath);
+      const items: vscode.Diagnostic[] = [];
+      for (const f of r.diagnostics) {
+        if (path.resolve(cwd, f.file) !== here) continue;
+        // "unsupported" only says dc has no tokenizer for this file type, which is not worth a squiggle.
+        if (f.code === "unsupported") continue;
+        const line = Math.min(Math.max(f.line - 1, 0), Math.max(doc.lineCount - 1, 0));
+        const text = doc.lineAt(line).text;
+        const col = dc.columnToUtf16(text, f.column);
+        const range = new vscode.Range(line, col, line, Math.max(text.length, col));
+        const d = new vscode.Diagnostic(
+          range,
+          f.message,
+          f.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning,
+        );
+        d.code = f.code;
+        d.source = "dc";
+        items.push(d);
+      }
+      collection.set(doc.uri, items);
+    } catch (e) {
+      report(out, e);
+    }
+  }
+
+  const later = debounce((doc: vscode.TextDocument) => void lint(doc), () => svc.debounceMs());
+  const subs = [
+    collection,
+    vscode.workspace.onDidOpenTextDocument((d) => void lint(d)),
+    vscode.workspace.onDidChangeTextDocument((e) => e.contentChanges.length && later(e.document)),
+    vscode.workspace.onDidSaveTextDocument((d) => void lint(d)),
+    vscode.workspace.onDidCloseTextDocument((d) => {
+      latest.delete(d.uri.toString());
+      collection.delete(d.uri);
+    }),
+  ];
+  vscode.workspace.textDocuments.forEach((d) => void lint(d));
+  const all = vscode.Disposable.from(...subs);
+  return Object.assign(all, { relintAll: () => vscode.workspace.textDocuments.forEach((d) => void lint(d)) });
+}
