@@ -1,6 +1,15 @@
+[workspace]
+# "delegates/*" joins this list with the first delegate; cargo rejects a glob whose directory does not exist.
+members = ["crates/*"]
+# The root package, dc, lives in this directory.
+resolver = "3"
+
+[workspace.package]
+version = "0.3.0"
+
 [package]
 name = "dc"
-version = "0.3.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 description = "Director's Comments: read and lint long-form code commentary kept in YAML sidecars"

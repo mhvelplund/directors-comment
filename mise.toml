@@ -18,9 +18,9 @@ rust = { version = "1.100.1", components = "rustfmt,clippy" }
 _.path = ["{{config_root}}/cli/target/release", "{{config_root}}/cli/target/debug"]
 
 [tasks.build]
-description = "Build the dc binary (debug)"
+description = "Build dc and every delegate (debug)"
 dir = "cli"
-run = "cargo build"
+run = "cargo build --workspace"
 
 [tasks."build:release"]
 description = "Build the size-optimized dc binary and compress it with UPX (not on macOS); set CARGO_BUILD_TARGET to pick a target"
@@ -33,7 +33,7 @@ run = "bash scripts/check-versions.sh"
 [tasks.test]
 description = "Run unit and end-to-end tests"
 dir = "cli"
-run = "cargo test"
+run = ["cargo build --workspace", "cargo test --workspace"]
 
 [tasks.fmt]
 description = "Format the Rust code"
@@ -43,7 +43,7 @@ run = "cargo fmt"
 [tasks.lint]
 description = "Check formatting and run clippy"
 dir = "cli"
-run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
+run = ["cargo fmt --check", "cargo clippy --workspace --all-targets -- -D warnings"]
 
 [tasks."ext:install"]
 description = "Install the VS Code extension's npm dependencies from the lockfile"
