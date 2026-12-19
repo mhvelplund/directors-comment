@@ -6,6 +6,7 @@ import * as dc from "./dc.ts";
 
 export class Service {
   private shows = new Cache<dc.ShowResult>();
+  private generation = 0;
 
   options(): dc.Options {
     const c = vscode.workspace.getConfiguration("dc");
@@ -31,13 +32,25 @@ export class Service {
     const key = `${doc.uri.toString()}\n${doc.version}\n${line}`;
     const hit = this.shows.get(key);
     if (hit) return hit;
-    const r = await dc.show(this.options(), this.cwdFor(doc), doc.uri.fsPath, line, doc.getText());
-    this.shows.set(key, r);
+    const generation = this.generation;
+    let r: dc.ShowResult;
+    try {
+      r = await dc.show(this.options(), this.cwdFor(doc), doc.uri.fsPath, line, doc.getText());
+    } catch (e) {
+      // A file type dc cannot scan (json, txt, ...) simply has no comments; it is not worth an error.
+      if (e instanceof dc.DcError && e.kind === "failed" && e.message.includes("unsupported file type")) {
+        return { schemaVersion: dc.SUPPORTED_SCHEMA_VERSION, file: doc.uri.fsPath, line, comments: [], warnings: [] };
+      }
+      throw e;
+    }
+    // An answer that was in flight when the cache was invalidated may predate the change, so it is not kept.
+    if (generation === this.generation) this.shows.set(key, r);
     return r;
   }
 
   /** Sidecars changed on disk or a document was saved; cached answers may be stale. */
   invalidate(): void {
+    this.generation++;
     this.shows.clear();
   }
 }

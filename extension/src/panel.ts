@@ -39,7 +39,7 @@ export class PanelProvider implements vscode.WebviewViewProvider {
         body = renderPanel(r);
       } catch (e) {
         report(this.out, e);
-        body = `<p class="warn">${String((e as Error).message).replace(/</g, "&lt;")}</p>`;
+        body = `<p class="warn">${String((e as Error).message).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`;
       }
     }
     if (n === this.seq && this.view === view) view.webview.html = page(body);

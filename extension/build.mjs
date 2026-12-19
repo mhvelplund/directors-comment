@@ -8,7 +8,7 @@ cpSync("../schema", "schema", { recursive: true });
 await build({
   entryPoints: ["src/extension.ts"],
   bundle: true,
-  outfile: "out/extension.js",
+  outfile: "out/extension.cjs",
   platform: "node",
   format: "cjs",
   target: "node20",

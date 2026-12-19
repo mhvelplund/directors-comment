@@ -75,8 +75,13 @@ async function insertAnchor(svc: Service, out: vscode.OutputChannel): Promise<vo
   );
   // Check the result before touching the editor: a bad anchor should never land in the file.
   try {
-    const r = await dc.lintBuffer(svc.options(), svc.cwdFor(doc), doc.uri.fsPath, applyInsertions(doc.getText(), plan));
-    const bad = r.diagnostics.find((d) => d.severity === "error" && path.resolve(svc.cwdFor(doc), d.file) === path.resolve(doc.uri.fsPath));
+    const here = path.resolve(doc.uri.fsPath);
+    const errorsOf = (r: dc.LintResult) =>
+      r.diagnostics.filter((d) => d.severity === "error" && path.resolve(svc.cwdFor(doc), d.file) === here);
+    // Errors the file already had do not block the insertion; only ones the new anchor would add.
+    const before = errorsOf(await dc.lintBuffer(svc.options(), svc.cwdFor(doc), doc.uri.fsPath, doc.getText()));
+    const after = errorsOf(await dc.lintBuffer(svc.options(), svc.cwdFor(doc), doc.uri.fsPath, applyInsertions(doc.getText(), plan)));
+    const bad = after.find((d) => !before.some((b) => b.code === d.code && b.message === d.message));
     if (bad) return void vscode.window.showErrorMessage(`Not inserted: dc lint would report "${bad.message}" (line ${bad.line}).`);
   } catch (e) {
     report(out, e);
@@ -85,7 +90,12 @@ async function insertAnchor(svc: Service, out: vscode.OutputChannel): Promise<vo
   const eol = doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
   await ed.edit((b) => {
     for (const ins of plan) {
-      b.insert(new vscode.Position(Math.min(ins.beforeLine, doc.lineCount), 0), ins.text + eol);
+      if (ins.beforeLine >= doc.lineCount) {
+        // Appending after the last line, which has no line break of its own: start a new line first.
+        b.insert(doc.lineAt(doc.lineCount - 1).range.end, eol + ins.text);
+      } else {
+        b.insert(new vscode.Position(ins.beforeLine, 0), ins.text + eol);
+      }
     }
   });
   const sidecar = `.${path.basename(doc.uri.fsPath)}.dc.yaml`;

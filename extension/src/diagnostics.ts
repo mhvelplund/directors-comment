@@ -47,7 +47,17 @@ export function registerDiagnostics(svc: Service, out: vscode.OutputChannel): vs
     }
   }
 
-  const later = debounce((doc: vscode.TextDocument) => void lint(doc), () => svc.debounceMs());
+  // One debounce per document, so an edit in one file does not cancel a pending lint of another.
+  const timers = new Map<string, (doc: vscode.TextDocument) => void>();
+  const later = (doc: vscode.TextDocument) => {
+    const key = doc.uri.toString();
+    let f = timers.get(key);
+    if (!f) {
+      f = debounce((d: vscode.TextDocument) => void lint(d), () => svc.debounceMs());
+      timers.set(key, f);
+    }
+    f(doc);
+  };
   const subs = [
     collection,
     vscode.workspace.onDidOpenTextDocument((d) => void lint(d)),
@@ -55,6 +65,7 @@ export function registerDiagnostics(svc: Service, out: vscode.OutputChannel): vs
     vscode.workspace.onDidSaveTextDocument((d) => void lint(d)),
     vscode.workspace.onDidCloseTextDocument((d) => {
       latest.delete(d.uri.toString());
+      timers.delete(d.uri.toString());
       collection.delete(d.uri);
     }),
   ];
