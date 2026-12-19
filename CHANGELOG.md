@@ -1,3 +1,9 @@
+## v0.2.2 (2026-12-19)
+
+### Fix
+
+- **extension**: make local test and package steps work, lead the README with release downloads (#12)
+
 ## v0.2.1 (2026-12-19)
 
 ### Fix

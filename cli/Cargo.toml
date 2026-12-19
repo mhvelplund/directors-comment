@@ -1,6 +1,6 @@
 [package]
 name = "dc"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.88"
 description = "Director's Comments: read and lint long-form code commentary kept in YAML sidecars"
