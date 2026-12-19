@@ -73,9 +73,15 @@ A VSIX built this way needs `dc` on `PATH` (`mise run build` puts it there) or i
 
 ## Agent skill
 
-[`.claude/skills/directors-comments/`](.claude/skills/directors-comments/SKILL.md) is a Claude Code skill that teaches
-agents to read comments with `dc show`, keep anchors intact and update comments when they change code. For other agents
-see [its notes](.claude/skills/directors-comments/references/other-agents.md). Scripted scenarios for it are in
+[`skills/directors-comments/`](skills/directors-comments/SKILL.md) is an agent skill that teaches
+agents to read comments with `dc show`, keep anchors intact and update comments when they change code. Install it with
+[`npx skills`](https://github.com/vercel-labs/skills):
+
+```sh
+npx skills add mhvelplund/directors-comment --skill directors-comments
+```
+
+The VS Code extension offers to run this for you (`Director's Comments: Install Agent Skill`). For other agents see [its notes](skills/directors-comments/references/other-agents.md). Scripted scenarios for it are in
 [`docs/skill-scenarios/`](docs/skill-scenarios).
 
 ## Using `dc`

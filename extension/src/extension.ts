@@ -4,6 +4,7 @@ import { registerDiagnostics } from "./diagnostics.ts";
 import { registerHover } from "./hover.ts";
 import { PanelProvider } from "./panel.ts";
 import { Service } from "./service.ts";
+import { installWithProgress, offerSkill } from "./skillPrompt.ts";
 
 export function activate(ctx: vscode.ExtensionContext): void {
   const out = vscode.window.createOutputChannel("Director's Comments");
@@ -28,6 +29,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     diagnostics,
     registerHover(svc, out),
     registerCommands(svc, out),
+    vscode.commands.registerCommand("dc.installSkill", () => installWithProgress(out)),
     vscode.window.registerWebviewViewProvider("dc.panel", panel),
     vscode.window.onDidChangeTextEditorSelection(() => panel.refresh()),
     vscode.window.onDidChangeActiveTextEditor(() => panel.refresh()),
@@ -40,6 +42,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
       }
     }),
   );
+
+  void offerSkill(ctx, out);
 }
 
 export function deactivate(): void {}

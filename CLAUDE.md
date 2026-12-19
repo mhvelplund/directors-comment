@@ -63,7 +63,7 @@ checked against fixtures in `cli/tests/schema.rs`.
   `schema/`, and the tests together.
 - End-to-end tests in `cli/tests/cli.rs` run the built binary inside `cli/tests/fixtures/<dir>`; the `spec` fixture
   mirrors examples from the specification. Add a fixture directory for each new scenario.
-- The agent skill lives in `.claude/skills/directors-comments/` (keep `SKILL.md` under the budget in
+- The agent skill lives in `skills/directors-comments/` (keep `SKILL.md` under the budget in
   `cli/tests/skill.rs`; detail goes in `references/`). Each scenario in `docs/skill-scenarios/` has `before/`, `after/`
   and `expect.txt`; a change to the skill or to `dc` output must keep them passing.
 - The VS Code extension runs `dc` as a subprocess and renders its JSON; rules live only in the CLI. Do not port rules

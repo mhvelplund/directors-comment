@@ -1,7 +1,13 @@
 # Using this with other agents
 
-The skill is a Claude Code skill directory: copy `.claude/skills/directors-comments/` into a project (or into
-`~/.claude/skills/`). Claude Code loads `SKILL.md` when its description matches the task.
+Install the skill with [`npx skills`](https://github.com/vercel-labs/skills), which puts it into the agents it finds:
+
+```sh
+npx skills add mhvelplund/directors-comment --skill directors-comments          # asks which agents
+npx skills add mhvelplund/directors-comment --skill directors-comments -g -y    # global, no prompts
+```
+
+The skill is a Claude Code skill directory, and Claude Code loads `SKILL.md` when its description matches the task.
 
 Nothing in it is specific to Claude Code. `dc` is a plain command line tool and the instructions are markdown, so for
 other agents put the body of `SKILL.md` (everything below the front matter) where that agent reads standing

@@ -1,6 +1,6 @@
 # Skill scenarios
 
-Scripted scenarios for [the agent skill](../../.claude/skills/directors-comments/SKILL.md). They check
+Scripted scenarios for [the agent skill](../../skills/directors-comments/SKILL.md). They check
 [spec success criterion 3](../specification.md#success-criteria): an agent following the skill does not break anchors
 and updates comments when it changes the code they describe.
 

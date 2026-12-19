@@ -26,7 +26,8 @@
     },
     "commands": [
       { "command": "dc.goToComment", "title": "Director's Comments: Go to Comment" },
-      { "command": "dc.insertAnchor", "title": "Director's Comments: Insert Anchor" }
+      { "command": "dc.insertAnchor", "title": "Director's Comments: Insert Anchor" },
+      { "command": "dc.installSkill", "title": "Director's Comments: Install Agent Skill" }
     ],
     "configuration": {
       "title": "Director's Comments",
@@ -46,6 +47,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show the side panel with the comments covering the cursor."
+        },
+        "dc.skill.promptOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer to install the agent skill (npx skills) when the extension starts and it is not installed yet."
         },
         "dc.gitRoot": {
           "type": "boolean",
