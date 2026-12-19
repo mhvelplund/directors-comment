@@ -748,6 +748,34 @@ fn malformed_override_file_is_an_error_naming_the_file() {
     assert!(out.contains(".dc-languages.yaml"), "{out}");
 }
 
+#[test]
+fn override_language_names_that_are_not_lowercase_words_are_bad_languages_and_start_nothing() {
+    let cases = [
+        ("traversal", "x/../../../../payload/evil:\n  extensions: [.rs]\n"),
+        ("space", "\"my lang\":\n  extensions: [.rs]\n"),
+        ("upper", "Rust:\n  extensions: [.rs]\n"),
+        ("prefer", "prefer:\n  .rs: ../../evil\n"),
+    ];
+    for (tag, yaml) in cases {
+        let dir = project(&format!("hostile-{tag}"), &[("a.rs", RUST_TEXT), (".dc-languages.yaml", yaml)]);
+        // Every delegate dc could start here is the fake, counting its starts.
+        let delegates = tmp(&format!("hostile-{tag}-delegates"));
+        fake_delegate(&delegates, "rust");
+        let count = delegates.join("count.txt");
+        let run = |args: &[&str]| output(dc_without_delegates(&delegates).env("FAKE_COUNT_FILE", &count).args(args).current_dir(&dir));
+        let (code, out, err) = run(&["lint", "--format", "json"]);
+        assert_eq!(code, 2, "{tag}: {out}{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let codes: Vec<&str> = v["diagnostics"].as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap()).collect();
+        assert!(!codes.is_empty() && codes.iter().all(|c| *c == "bad-languages"), "{tag}: {out}");
+        assert!(out.contains("not a valid language name"), "{tag}: {out}");
+        let (code, out, err) = run(&["show", "a.rs:2"]);
+        assert_eq!(code, 2, "{tag}: {out}{err}");
+        assert!(err.contains("invalid language override") && err.contains("not a valid language name"), "{tag}: {err}");
+        assert!(!count.exists(), "{tag}: a delegate was started");
+    }
+}
+
 /// Writes `text` and a sidecar with entry `a` as `file` in a fresh project and checks `show` and `lint` through the real delegate.
 fn real_delegate_round_trip(tag: &str, file: &str, text: &str, show_line: usize) {
     let dir = tmp(tag);

@@ -54,6 +54,15 @@ impl Registry {
     fn parse(text: &str) -> Result<Registry, String> {
         let mut doc: Doc =
             if text.trim().is_empty() { Doc::default() } else { serde_yaml_ng::from_str(text).map_err(|e| e.to_string())? };
+        // A language name becomes part of an executable's file name (`dc-<name>`), so a name from a project's override
+        // file must not be able to point anywhere else.
+        for name in doc.languages.keys().chain(doc.prefer.values()) {
+            if !valid_name(name) {
+                return Err(format!(
+                    "`{name}` is not a valid language name: use lowercase ASCII letters, digits and `_`, starting with a letter or digit"
+                ));
+            }
+        }
         for entry in doc.languages.values_mut() {
             for ext in &mut entry.extensions {
                 *ext = ext.to_lowercase();
@@ -126,6 +135,13 @@ impl Registry {
             _ => Detect::Ambiguous(claimants),
         }
     }
+}
+
+/// Whether `name` can be a language name: `^[a-z0-9][a-z0-9_]*$`, the rule the VS Code extension also applies.
+pub fn valid_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// The interpreter named by a `#!` line: the last path component, or the
@@ -306,6 +322,35 @@ mod tests {
         std::fs::write(repo.join(OVERRIDE_FILE), "prefer:\n  .h: c\n").unwrap();
         let r = Registry::embedded().layered(load_override(&deep).unwrap().unwrap());
         assert_eq!(lang(&r, "x.h"), is("c"));
+    }
+
+    #[test]
+    fn language_names_must_be_lowercase_words() {
+        for bad in [
+            "x/../../evil:\n  extensions: [.rs]\n",
+            "\"has space\":\n  extensions: [.rs]\n",
+            "Rust:\n  extensions: [.rs]\n",
+            "\"..\":\n  extensions: [.rs]\n",
+            "_x:\n  extensions: [.rs]\n",
+            "\"a\\\\b\":\n  extensions: [.rs]\n",
+            "prefer:\n  .h: ../c\n",
+            "prefer:\n  .h: \"\"\n",
+        ] {
+            let err = Registry::parse(bad).unwrap_err();
+            assert!(err.contains("not a valid language name"), "{bad:?}: {err}");
+        }
+        for good in ["ruby:\n  extensions: [.rb]\n", "c_sharp2:\n  extensions: [.cs]\n", "prefer:\n  .h: c\n"] {
+            assert!(Registry::parse(good).is_ok(), "{good:?}");
+        }
+        assert!(valid_name("rust") && valid_name("0x") && !valid_name("") && !valid_name("a-b") && !valid_name("a.b"));
+    }
+
+    #[test]
+    fn a_hostile_override_key_is_an_error_naming_the_file() {
+        let dir = tempdir("hostile");
+        std::fs::write(dir.join(OVERRIDE_FILE), "x/../../../../payload/evil:\n  extensions: [.rs]\n").unwrap();
+        let err = load_override(&dir).unwrap_err();
+        assert!(err.contains(OVERRIDE_FILE) && err.contains("not a valid language name"), "{err}");
     }
 
     fn tempdir(tag: &str) -> std::path::PathBuf {

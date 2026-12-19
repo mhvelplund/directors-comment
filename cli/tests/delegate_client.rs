@@ -99,13 +99,32 @@ fn missing_delegate_is_missing() {
     let tmp = Tmp::new("missing");
     // An empty directory, and a name no PATH entry carries.
     let cfg = DelegateConfig { dirs: vec![tmp.0.clone()], timeout: OK_TIMEOUT, env: vec![] };
-    let name = "no-such-language-for-dc-tests";
+    let name = "no_such_language_for_dc_tests";
     assert_eq!(find(name, &cfg), None);
     let mut pool = Delegates::new(cfg);
     match pool.scan(name, "a.x", "x\n") {
         Err(DelegateError::Missing { language }) => assert_eq!(language, name),
         other => panic!("expected Missing, got {other:?}"),
     }
+}
+
+#[test]
+fn a_hostile_name_is_never_looked_up_or_started() {
+    let tmp = Tmp::new("hostile");
+    // A `dc-x` that a traversal through the name could reach: `dc-x/../../dc-fake` from `sub/` reaches `dc-fake`.
+    install(&tmp.0);
+    let sub = tmp.0.join("sub");
+    std::fs::create_dir_all(sub.join("dc-x")).unwrap();
+    let count = tmp.0.join("count.txt");
+    let cfg = config(&sub, "ok", OK_TIMEOUT, Some(&count));
+    for name in ["x/../../dc-fake", "x\\..\\..\\dc-fake", "..", "", "Fake", "a b", "x/y"] {
+        assert_eq!(find(name, &cfg), None, "{name:?}");
+        match Delegates::new(cfg.clone()).scan(name, "a.rs", "x\n") {
+            Err(DelegateError::Failed { why, .. }) => assert!(why.contains("not a valid language name"), "{name:?}: {why}"),
+            other => panic!("{name:?}: expected Failed, got {other:?}"),
+        }
+    }
+    assert!(starts(&count).is_empty(), "a delegate was started for a hostile name");
 }
 
 #[test]

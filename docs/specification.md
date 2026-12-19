@@ -433,13 +433,16 @@ file is called; an unknown name is a usage error that lists the known ones. `--l
 A file named `.dc-languages.yaml` in a source file's directory or a parent applies to it, like the registry embedded in
 `dc`: the nearest one wins, and a directory containing `.git` ends the search. Its top-level keys add languages or
 replace same-named ones, and `prefer: {.h: c}` settles an ending that several languages claim. An ending that several
-languages claim without a usable `prefer` is unsupported, never guessed. A malformed override file is an error that
-names it: `dc show` exits 2, and `dc lint` reports a `bad-languages` error, which also exits 2.
+languages claim without a usable `prefer` is unsupported, never guessed. A language name (a top-level key or a `prefer`
+value) must match `^[a-z0-9][a-z0-9_]*$`, because it becomes part of the delegate's file name. A malformed override
+file, including one with an invalid language name, is an error that names it: `dc show` exits 2, and `dc lint` reports
+a `bad-languages` error, which also exits 2.
 
 `dc` looks for the delegate `dc-<name>` (`dc-<name>.exe` on Windows) in the directory given by `--delegate-dir <dir>`
 (`dc show` and `dc lint`), then in each directory listed in the `DC_DELEGATE_DIR` environment variable (separated like
-`PATH`: `:`, or `;` on Windows), then on `PATH`. One `dc` run starts at most one process per language and sends it every
-file of that language. Each request, and the delegate's greeting, may take 10 seconds; `DC_DELEGATE_TIMEOUT_MS` changes
+`PATH`: `:`, or `;` on Windows), then on `PATH`. A relative `--delegate-dir` or `DC_DELEGATE_DIR` entry is taken
+relative to the working directory; empty and relative `PATH` entries are skipped. One `dc` run starts at most one
+process per language and sends it every file of that language. Each request, and the delegate's greeting, may take 10 seconds; `DC_DELEGATE_TIMEOUT_MS` changes
 that limit.
 
 The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. A

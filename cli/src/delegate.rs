@@ -38,6 +38,17 @@ fn from_parts(flag_dir: Option<PathBuf>, dir_list: Option<OsString>, timeout_ms:
     if let Some(list) = dir_list {
         dirs.extend(std::env::split_paths(&list).filter(|d| !d.as_os_str().is_empty()));
     }
+    // `--delegate-dir` and `DC_DELEGATE_DIR` are the user's own choice, so a relative entry is kept and means a
+    // directory below the working directory `dc` was started in. `PATH` entries, by contrast, must be absolute (see
+    // `find_in`): a relative one would run whatever a checked-out repository puts there.
+    let cwd = std::env::current_dir().ok();
+    let dirs = dirs
+        .into_iter()
+        .map(|d| match &cwd {
+            Some(cwd) if d.is_relative() && !d.has_root() => cwd.join(d),
+            _ => d,
+        })
+        .collect();
     let timeout = timeout_ms.and_then(|ms| ms.trim().parse().ok()).map_or(DEFAULT_TIMEOUT, Duration::from_millis);
     DelegateConfig { dirs, timeout, env: Vec::new() }
 }
@@ -50,15 +61,21 @@ pub enum DelegateError {
     Failed { language: String, why: String },
 }
 
-/// The executable file name of a delegate on this platform.
-fn exe_name(name: &str) -> String {
-    format!("dc-{name}{}", std::env::consts::EXE_SUFFIX)
+/// The executable file name of a delegate on this platform, or `None` for a name that is not a valid language name
+/// (so it can hold no path separator or `..`). The registry rejects such names already; this is the last line.
+fn exe_name(name: &str) -> Option<String> {
+    crate::registry::valid_name(name).then(|| format!("dc-{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// The first `dc-<name>[.exe]` in `cfg.dirs`, then in the `PATH` directories.
+/// The first `dc-<name>[.exe]` in `cfg.dirs`, then in the absolute `PATH` directories.
 pub fn find(name: &str, cfg: &DelegateConfig) -> Option<PathBuf> {
-    let file = exe_name(name);
-    let path_dirs = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
+    find_in(name, cfg, std::env::var_os("PATH"))
+}
+
+fn find_in(name: &str, cfg: &DelegateConfig, path_var: Option<OsString>) -> Option<PathBuf> {
+    let file = exe_name(name)?;
+    // An empty or relative `PATH` entry (such as `./node_modules/.bin`) would resolve against the working directory.
+    let path_dirs = path_var.map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
     cfg.dirs.iter().chain(path_dirs.iter()).map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
@@ -230,6 +247,12 @@ impl Delegates {
     }
 
     pub fn scan(&mut self, language: &str, filename: &str, text: &str) -> Result<Scan, DelegateError> {
+        if !crate::registry::valid_name(language) {
+            return Err(DelegateError::Failed {
+                language: language.to_string(),
+                why: format!("`{language}` is not a valid language name, so no delegate is looked for"),
+            });
+        }
         let slot = self.slots.entry(language.to_string()).or_insert_with(|| match find(language, &self.cfg) {
             None => Slot::Missing,
             Some(path) => match Session::start(&path, &self.cfg) {
@@ -268,9 +291,11 @@ mod tests {
 
     #[test]
     fn from_parts_orders_flag_then_list_and_reads_the_timeout() {
-        let list = std::env::join_paths(["/a", "/b c"]).unwrap();
-        let cfg = from_parts(Some("/flag".into()), Some(list), Some("250".into()));
-        assert_eq!(cfg.dirs, vec![PathBuf::from("/flag"), PathBuf::from("/a"), PathBuf::from("/b c")]);
+        let root = std::env::current_dir().unwrap().join("root");
+        let (a, b) = (root.join("a"), root.join("b c"));
+        let list = std::env::join_paths([&a, &b]).unwrap();
+        let cfg = from_parts(Some(root.join("flag")), Some(list), Some("250".into()));
+        assert_eq!(cfg.dirs, vec![root.join("flag"), a, b]);
         assert_eq!(cfg.timeout, Duration::from_millis(250));
         assert!(cfg.env.is_empty());
     }
@@ -281,6 +306,37 @@ mod tests {
         assert!(cfg.dirs.is_empty());
         assert_eq!(cfg.timeout, DEFAULT_TIMEOUT);
         assert_eq!(from_parts(None, Some(OsString::new()), Some("soon".into())), cfg);
+    }
+
+    #[test]
+    fn explicit_relative_dirs_resolve_against_the_working_directory() {
+        let cwd = std::env::current_dir().unwrap();
+        let list = std::env::join_paths(["rel/list"]).unwrap();
+        let cfg = from_parts(Some("rel-flag".into()), Some(list), None);
+        assert_eq!(cfg.dirs, vec![cwd.join("rel-flag"), cwd.join("rel/list")]);
+    }
+
+    #[test]
+    fn path_entries_that_are_not_absolute_are_skipped() {
+        // Unit tests run in the package directory, so this relative directory is real.
+        let rel = PathBuf::from("target").join(format!("dc-path-test-{}", std::process::id()));
+        std::fs::create_dir_all(&rel).unwrap();
+        std::fs::write(rel.join(exe_name("pathtest").unwrap()), "").unwrap();
+        let cfg = DelegateConfig { dirs: vec![], timeout: DEFAULT_TIMEOUT, env: vec![] };
+        let relative = std::env::join_paths([PathBuf::new(), rel.clone(), PathBuf::from(".")]).unwrap();
+        assert_eq!(find_in("pathtest", &cfg, Some(relative)), None, "a relative PATH entry was searched");
+        let absolute = std::env::join_paths([std::env::current_dir().unwrap().join(&rel)]).unwrap();
+        assert!(find_in("pathtest", &cfg, Some(absolute)).is_some());
+        let _ = std::fs::remove_dir_all(&rel);
+    }
+
+    #[test]
+    fn exe_name_refuses_names_that_are_not_lowercase_words() {
+        assert!(exe_name("rust").unwrap().starts_with("dc-rust"));
+        for bad in ["../x", "a/b", "a\\b", "..", "", "A"] {
+            let cfg = DelegateConfig { dirs: vec![PathBuf::from(".")], timeout: DEFAULT_TIMEOUT, env: vec![] };
+            assert_eq!(find_in(bad, &cfg, None), None, "{bad:?}");
+        }
     }
 
     #[test]
