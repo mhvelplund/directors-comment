@@ -44,6 +44,8 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      # mise reads the pinned commitizen version from mise.toml, so the repository must be checked out.
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
           install_args: pipx:commitizen
