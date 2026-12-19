@@ -8,7 +8,7 @@ node = "26.15.1"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 
 [env]
-_.path = ["{{config_root}}/cli/target/debug"]
+_.path = ["{{config_root}}/cli/target/release", "{{config_root}}/cli/target/debug"]
 
 [tasks.build]
 description = "Build the dc binary (debug)"
