@@ -102,6 +102,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 name = "dc"
 version = "0.3.0"
 dependencies = [
+ "dc-protocol",
  "jsonschema",
  "serde",
  "serde_json",
@@ -114,11 +115,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "dc-go"
+version = "0.3.0"
+dependencies = [
+ "dc-protocol",
+ "dc-scan",
+ "tree-sitter-go",
+]
+
+[[package]]
+name = "dc-markdown"
+version = "0.3.0"
+dependencies = [
+ "dc-protocol",
+ "dc-scan",
+ "tree-sitter",
+ "tree-sitter-md",
+]
+
+[[package]]
 name = "dc-protocol"
 version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dc-rust"
+version = "0.3.0"
+dependencies = [
+ "dc-protocol",
+ "dc-scan",
+ "tree-sitter-rust",
 ]
 
 [[package]]
@@ -128,6 +157,15 @@ dependencies = [
  "dc-protocol",
  "tree-sitter",
  "tree-sitter-rust",
+]
+
+[[package]]
+name = "dc-typescript"
+version = "0.3.0"
+dependencies = [
+ "dc-protocol",
+ "dc-scan",
+ "tree-sitter-typescript",
 ]
 
 [[package]]

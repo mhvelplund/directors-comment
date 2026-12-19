@@ -1,6 +1,5 @@
 [workspace]
-# "delegates/*" joins this list with the first delegate; cargo rejects a glob whose directory does not exist.
-members = ["crates/*"]
+members = ["crates/*", "delegates/*"]
 # The root package, dc, lives in this directory.
 resolver = "3"
 
@@ -37,3 +36,4 @@ strip = true
 
 [dev-dependencies]
 jsonschema = { version = "0.66.1", default-features = false }
+dc-protocol = { path = "crates/dc-protocol" }
