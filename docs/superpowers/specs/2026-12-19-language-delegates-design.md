@@ -164,11 +164,30 @@ sets the executable bit, stores it under the extension's global storage (per ver
 later `dc` call. The prompt is not repeated within a session for a language the user declined. The extension reads
 `languageId`, and the `dc.headerLanguage` setting, and passes `--lang`.
 
+### Agent skill
+
+The skill (`skills/directors-comments/`) teaches agents to notice a missing delegate and offer to install it, and never to
+carry on as if the file had no comments.
+
+- **Detecting it.** When `dc show` or `dc lint` reports the missing-delegate finding (exit 2, with the delegate name, wanted
+  version and asset), the agent stops treating that file as uncommented, and tells the user which delegate is missing and why
+  it matters (comments in those files cannot be read, and anchors cannot be checked).
+- **Asking.** The agent asks before installing anything. Installing downloads and runs a binary, so it is always the user's
+  decision, and "no" means carrying on without comments for that language and saying so.
+- **Installing.** On yes, the agent follows a short recipe in a reference file: download the asset for the platform from the
+  release that matches `dc --version`, together with its `.sha256` file, verify the checksum, make it executable, put it in a
+  directory on `PATH` (or in a directory named by `DC_DELEGATE_DIR`), and run the failed command again. If the checksum does
+  not match, it stops and reports it. The finding carries the exact asset name and URL, so the agent does not construct them.
+- **Size.** `cli/tests/skill.rs` fails if `SKILL.md` passes 6,000 bytes, and it is at 5,101. The skill itself gets a few
+  lines (detect, ask, point to the reference). The recipe goes in a new reference file that is read on demand.
+- **Scenario.** A new scripted scenario under `docs/skill-scenarios/` has a fixture file whose delegate is absent, and
+  expects the agent to report the missing delegate and ask, and not to edit the sidecar or conclude "no comments".
+
 ### Documentation
 
 Update the spec (Recognizing comments, the bundled-grammars section, the fallback table and the later-work bullet), the M5
 milestone, `CLAUDE.md` (the architecture list names the fallback), the README install steps, the agent skill text where it
-mentions the fallback or unsupported languages, and `docs/releasing.md`.
+mentions the fallback or unsupported languages (see Agent skill above), and `docs/releasing.md`.
 
 ## Tests
 
@@ -194,6 +213,8 @@ mentions the fallback or unsupported languages, and `docs/releasing.md`.
 5. A tagged release carries `dc` and all nine delegates for all three platforms, each with a checksum, and the extension
    downloads and verifies one on demand.
 6. The spec, `CLAUDE.md`, the milestone doc and the skill no longer describe the fallback table or bundled grammars.
+7. The skill detects a missing delegate, asks before installing, and gives a verified install recipe. It stays under the size
+   limit, and the new scenario and its checker are tested.
 
 ## Left to the builder
 
