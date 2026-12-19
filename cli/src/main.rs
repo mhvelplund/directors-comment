@@ -21,6 +21,7 @@ Exit codes:
   2  usage error, or a file could not be read (lint: or is not valid UTF-8)
 ";
 
+// <dc d98bdd2e-2179-4599-8f87-6ff6998f114d>
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
@@ -38,12 +39,16 @@ fn main() -> ExitCode {
     };
     ExitCode::from(code)
 }
+// </dc d98bdd2e-2179-4599-8f87-6ff6998f114d>
 
+// <dc b6b56535-b2d6-47b3-be64-6db21dcde053>
 fn usage_error(msg: &str) -> u8 {
     eprintln!("dc: {msg}\n\n{USAGE}");
     2
 }
+// </dc b6b56535-b2d6-47b3-be64-6db21dcde053>
 
+// <dc d77bf0ba-2cfc-4673-b122-7ea4c25112ae>
 fn run_show(args: &[String]) -> u8 {
     let (mut target, mut git_root) = (None, false);
     for a in args {
@@ -70,7 +75,9 @@ fn run_show(args: &[String]) -> u8 {
         }
     }
 }
+// </dc d77bf0ba-2cfc-4673-b122-7ea4c25112ae>
 
+// <dc 818cf43f-2eaf-4dfd-b588-3250a91a2dda>
 fn run_lint(args: &[String]) -> u8 {
     let (mut paths, mut git_root, mut json) = (Vec::new(), false, false);
     let mut it = args.iter();
@@ -112,3 +119,4 @@ fn run_lint(args: &[String]) -> u8 {
         }
     }
 }
+// </dc 818cf43f-2eaf-4dfd-b588-3250a91a2dda>

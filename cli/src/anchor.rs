@@ -11,11 +11,13 @@ pub enum Tag {
 }
 
 impl Tag {
+    // <dc 0b9adefb-a463-4549-8f2d-72ce76ea7627>
     pub fn id(&self) -> &str {
         match self {
             Tag::Open(i) | Tag::Close(i) | Tag::Point(i) => i,
         }
     }
+    // </dc 0b9adefb-a463-4549-8f2d-72ce76ea7627>
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +31,7 @@ pub enum Parsed {
     Shared,
 }
 
+// <dc 3dc260a8-4ee7-4429-b2cc-68249cbb97c1>
 /// Interprets the text of one comment (delimiters already removed).
 pub fn parse_comment(text: &str) -> Parsed {
     let Some(at) = find_tag_start(text) else {
@@ -43,7 +46,9 @@ pub fn parse_comment(text: &str) -> Parsed {
         Err(why) => Parsed::Malformed(why),
     }
 }
+// </dc 3dc260a8-4ee7-4429-b2cc-68249cbb97c1>
 
+// <dc 12e1fc2f-302e-4757-9be7-7c218826d6ea>
 /// Position of the first thing that looks like the start of a dc tag.
 fn find_tag_start(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
@@ -66,12 +71,16 @@ fn find_tag_start(text: &str) -> Option<usize> {
     }
     None
 }
+// </dc 12e1fc2f-302e-4757-9be7-7c218826d6ea>
 
+// <dc 0b75e257-bc0a-475b-a6cd-d8152613f502>
 /// Whether `id` is a valid id: one or more of `A-Za-z0-9_-`.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
+// </dc 0b75e257-bc0a-475b-a6cd-d8152613f502>
 
+// <dc ab3636b4-4a74-4abe-907d-05095e957e5b>
 /// Strictly parses one tag at the start of `s`. Returns the tag and the rest.
 fn parse_tag(s: &str) -> Result<(Tag, &str), String> {
     let mut rest = s.strip_prefix('<').unwrap();
@@ -120,6 +129,7 @@ fn parse_tag(s: &str) -> Result<(Tag, &str), String> {
     };
     Ok((tag, rest))
 }
+// </dc ab3636b4-4a74-4abe-907d-05095e957e5b>
 
 #[cfg(test)]
 mod tests {

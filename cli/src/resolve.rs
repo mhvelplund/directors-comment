@@ -27,15 +27,20 @@ pub struct Resolver {
 }
 
 impl Resolver {
+    // <dc ca85b1d1-d623-48eb-925a-021eb7bab1a9>
     pub fn new(git_root: bool) -> Self {
         Resolver { git_root, cache: HashMap::new() }
     }
+    // </dc ca85b1d1-d623-48eb-925a-021eb7bab1a9>
 
+    // <dc 2175da1e-3bcc-4cd9-abfd-0ef24c96185e>
     /// Loads a sidecar once. `None` means the file does not exist.
     pub fn load(&mut self, path: &Path) -> Option<Result<Rc<Sidecar>, String>> {
         self.cache.entry(path.to_path_buf()).or_insert_with(|| path.is_file().then(|| sidecar::load(path).map(Rc::new))).clone()
     }
+    // </dc 2175da1e-3bcc-4cd9-abfd-0ef24c96185e>
 
+    // <dc df737065-9fb5-44f9-9767-958df21432b5>
     /// The sidecar layers that describe `file`, nearest first, and any
     /// sidecars that could not be read.
     pub fn layers(&mut self, file: &Path) -> (Vec<Layer>, Vec<(PathBuf, String)>) {
@@ -78,9 +83,12 @@ impl Resolver {
         }
         (layers, errors)
     }
+    // </dc df737065-9fb5-44f9-9767-958df21432b5>
 }
 
+// <dc 643ac668-39d7-40ed-9610-9d587838705b>
 /// All layers that define an id, nearest first. The first one wins.
 pub fn hits(layers: &[Layer], id: &str) -> Vec<Hit> {
     layers.iter().filter_map(|l| l.entries.get(id).map(|c| Hit { comment: c.clone(), source: l.source.clone() })).collect()
 }
+// </dc 643ac668-39d7-40ed-9610-9d587838705b>

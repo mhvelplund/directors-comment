@@ -23,9 +23,11 @@ pub struct Finding {
 /// Cargo or Maven project file, and is searched otherwise.
 const SKIP_DIRS: [&str; 2] = [".git", "node_modules"];
 
+// <dc d763cea7-37cd-43d4-8ca2-d321993116b9>
 fn is_build_output(parent: &Path, name: &str) -> bool {
     name == "target" && (parent.join("Cargo.toml").is_file() || parent.join("pom.xml").is_file())
 }
+// </dc d763cea7-37cd-43d4-8ca2-d321993116b9>
 
 struct Linter {
     resolver: Resolver,
@@ -34,6 +36,7 @@ struct Linter {
     ids: HashMap<PathBuf, Option<HashSet<String>>>,
 }
 
+// <dc ef29f317-fab6-4d7c-8016-ee15ba0135d9>
 pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
     let mut files: Vec<(PathBuf, bool)> = Vec::new();
     for p in paths {
@@ -68,7 +71,9 @@ pub fn lint(paths: &[String], git_root: bool) -> Result<Vec<Finding>, String> {
     f.dedup();
     Ok(f)
 }
+// </dc ef29f317-fab6-4d7c-8016-ee15ba0135d9>
 
+// <dc 6e1affe9-3438-4494-89a6-96bce2c8b5c0>
 fn walk(dir: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
     entries.sort_by_key(|e| e.file_name());
@@ -85,12 +90,16 @@ fn walk(dir: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
     }
     Ok(())
 }
+// </dc 6e1affe9-3438-4494-89a6-96bce2c8b5c0>
 
 impl Linter {
+    // <dc 6af0634c-94d8-43da-b0e5-9838d5bb96ea>
     fn add(&mut self, file: &Path, line: usize, col: usize, severity: Severity, code: &'static str, message: String) {
         self.findings.push(Finding { file: display(file), line, col, severity, code, message });
     }
+    // </dc 6af0634c-94d8-43da-b0e5-9838d5bb96ea>
 
+    // <dc 3faa0a0d-487e-482f-9222-9f9e85d0273f>
     fn source(&mut self, path: &Path, explicit: bool) {
         // Do not read files we have no tokenizer for (binaries, large assets) just to ignore them.
         if !explicit && !crate::lang::detect(path).is_supported() {
@@ -197,7 +206,9 @@ impl Linter {
             }
         }
     }
+    // </dc 3faa0a0d-487e-482f-9222-9f9e85d0273f>
 
+    // <dc fb717eba-b0d6-43fe-86e0-660ba5709bc5>
     /// Ids anchored in a source file, scanning it if needed.
     fn ids_of(&mut self, path: &Path) -> Option<HashSet<String>> {
         if !self.ids.contains_key(path) {
@@ -206,7 +217,9 @@ impl Linter {
         }
         self.ids[path].clone()
     }
+    // </dc fb717eba-b0d6-43fe-86e0-660ba5709bc5>
 
+    // <dc 153e01f2-5001-413a-ba27-3081b4a389cf>
     fn sidecar(&mut self, path: &Path) {
         let sc = match self.resolver.load(path) {
             Some(Ok(sc)) => sc,
@@ -266,7 +279,9 @@ impl Linter {
             }
         }
     }
+    // </dc 153e01f2-5001-413a-ba27-3081b4a389cf>
 
+    // <dc 8ea123cc-69e8-4186-893b-f42a107e889c>
     fn check_entries<'a>(&mut self, sidecar: &Path, text: &str, from: usize, source: &Path, keys: impl Iterator<Item = &'a String>) {
         let Some(anchored) = self.ids_of(source) else { return };
         for id in keys {
@@ -286,19 +301,25 @@ impl Linter {
             }
         }
     }
+    // </dc 8ea123cc-69e8-4186-893b-f42a107e889c>
 }
 
+// <dc 7bbd5aa4-9fdf-464e-a911-92ff24a9a7dc>
 /// Whether a `.dc.yaml` path key is empty, absolute, contains `..`, or otherwise
 /// does not stay below the sidecar's directory. Other characters, such as `:` or
 /// `\`, are legal in file names on some systems and are left to the file check.
 fn escapes(dir: &Path, rel: &str) -> bool {
     rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|s| s == "..") || !abs(&dir.join(rel)).starts_with(abs(dir))
 }
+// </dc 7bbd5aa4-9fdf-464e-a911-92ff24a9a7dc>
 
+// <dc a5f907f9-8809-4ee5-8e17-ad739d497b6f>
 pub fn render_text(findings: &[Finding]) -> String {
     findings.iter().map(|f| format!("{}:{}:{}: {}[{}]: {}\n", f.file, f.line, f.col, f.severity.as_str(), f.code, f.message)).collect()
 }
+// </dc a5f907f9-8809-4ee5-8e17-ad739d497b6f>
 
+// <dc 7d23ffb5-baab-4498-a713-039b2fa75b09>
 pub fn render_json(findings: &[Finding]) -> String {
     let (errors, warnings) = counts(findings);
     let diagnostics: Vec<_> = findings
@@ -308,21 +329,26 @@ pub fn render_json(findings: &[Finding]) -> String {
     let v = json!({ "schemaVersion": crate::FORMAT_VERSION, "diagnostics": diagnostics, "summary": { "errors": errors, "warnings": warnings } });
     serde_json::to_string_pretty(&v).unwrap()
 }
+// </dc 7d23ffb5-baab-4498-a713-039b2fa75b09>
 
 /// Finding codes that mean the check itself could not be done, as opposed
 /// to a problem found in the files.
 const OPERATIONAL: [&str; 2] = ["unreadable", "not-utf8"];
 
+// <dc eeeb62ea-037c-49f2-b9af-7743be4b6f92>
 /// 0 when there are no errors, 1 when errors were found, and 2 when a
 /// file could not be checked at all (unreadable or not UTF-8).
 pub fn exit_code(findings: &[Finding]) -> u8 {
     if findings.iter().any(|f| OPERATIONAL.contains(&f.code)) { 2 } else { u8::from(counts(findings).0 > 0) }
 }
+// </dc eeeb62ea-037c-49f2-b9af-7743be4b6f92>
 
+// <dc c1ee10de-96cb-480f-b86e-efed8d06d53b>
 pub fn counts(findings: &[Finding]) -> (usize, usize) {
     let errors = findings.iter().filter(|f| f.severity == Severity::Error).count();
     (errors, findings.len() - errors)
 }
+// </dc c1ee10de-96cb-480f-b86e-efed8d06d53b>
 
 #[cfg(test)]
 mod tests {

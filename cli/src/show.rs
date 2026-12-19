@@ -7,6 +7,7 @@ use crate::util::{abs, display, summary};
 use serde_json::{Value, json};
 use std::path::Path;
 
+// <dc 7a402655-c4ef-48fa-94b7-40be211df40e>
 /// Splits `<file>:<line>` at the last colon, so Windows drive letters work.
 pub fn parse_target(t: &str) -> Result<(&str, usize), String> {
     let (file, line) = t.rsplit_once(':').ok_or("expected <file>:<line>")?;
@@ -16,7 +17,9 @@ pub fn parse_target(t: &str) -> Result<(&str, usize), String> {
     }
     Ok((file, line))
 }
+// </dc 7a402655-c4ef-48fa-94b7-40be211df40e>
 
+// <dc 6bc51ff6-d125-4a1a-900b-99ab0ba3061c>
 pub fn show(target: &str, git_root: bool) -> Result<Value, String> {
     let (file, line) = parse_target(target)?;
     let path = abs(Path::new(file));
@@ -70,6 +73,7 @@ pub fn show(target: &str, git_root: bool) -> Result<Value, String> {
         "warnings": warnings,
     }))
 }
+// </dc 6bc51ff6-d125-4a1a-900b-99ab0ba3061c>
 
 #[cfg(test)]
 mod tests {

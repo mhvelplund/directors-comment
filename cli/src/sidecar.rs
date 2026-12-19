@@ -30,17 +30,22 @@ pub struct Sidecar {
     pub body: Body,
 }
 
+// <dc 214f9194-2c9b-4957-8092-2510d0a8cecd>
 /// The per-file sidecar name for a source file name: `main.go` -> `.main.go.dc.yaml`.
 pub fn per_file_name(source_name: &str) -> String {
     format!(".{source_name}{SUFFIX}")
 }
+// </dc 214f9194-2c9b-4957-8092-2510d0a8cecd>
 
+// <dc 1b3249f5-e115-4574-adc7-1f3aab6a692a>
 /// The source file name a per-file sidecar belongs to, if `name` is one.
 pub fn source_of(name: &str) -> Option<&str> {
     let inner = name.strip_prefix('.')?.strip_suffix(SUFFIX)?;
     (!inner.is_empty()).then_some(inner)
 }
+// </dc 1b3249f5-e115-4574-adc7-1f3aab6a692a>
 
+// <dc f4de148f-c9f1-4b68-9565-206f5588b9a5>
 pub fn load(path: &Path) -> Result<Sidecar, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read: {e}"))?;
     let mut docs = Vec::new();
@@ -96,7 +101,9 @@ pub fn load(path: &Path) -> Result<Sidecar, String> {
     };
     Ok(Sidecar { path: path.to_path_buf(), text, root, unknown_meta, body })
 }
+// </dc f4de148f-c9f1-4b68-9565-206f5588b9a5>
 
+// <dc 715b0a9b-000f-462e-aff1-40f766ddcd84>
 /// Normalizes a per-directory path key: `./f.py` and `f.py` are the same
 /// file. Absolute paths and `..` are left alone, so that the linter can
 /// reject them.
@@ -106,7 +113,9 @@ fn normalize_key(key: &str) -> String {
     }
     key.split('/').filter(|s| !s.is_empty() && *s != ".").collect::<Vec<_>>().join("/")
 }
+// </dc 715b0a9b-000f-462e-aff1-40f766ddcd84>
 
+// <dc 9ecf5420-66a9-45d0-b7b4-6984cfeb937b>
 /// A scalar value as text.
 fn scalar(v: &Value) -> Option<String> {
     match v {
@@ -116,7 +125,9 @@ fn scalar(v: &Value) -> Option<String> {
         _ => None,
     }
 }
+// </dc 9ecf5420-66a9-45d0-b7b4-6984cfeb937b>
 
+// <dc 824c3d63-1d22-44b4-8023-c222e6ae48e6>
 /// A mapping key. Keys must be strings: YAML reads an unquoted `0`, `1.0`,
 /// `0x1F` or `true` as a number or boolean, so those must be quoted.
 fn key(v: &Value) -> Result<String, String> {
@@ -127,7 +138,9 @@ fn key(v: &Value) -> Result<String, String> {
         _ => Err("keys must be strings".into()),
     }
 }
+// </dc 824c3d63-1d22-44b4-8023-c222e6ae48e6>
 
+// <dc bf579004-4c13-4c98-89c3-43d002e74cd4>
 fn entries(v: &Value) -> Result<Entries, String> {
     let empty = Mapping::new();
     let m = match v {
@@ -146,6 +159,7 @@ fn entries(v: &Value) -> Result<Entries, String> {
     }
     Ok(out)
 }
+// </dc bf579004-4c13-4c98-89c3-43d002e74cd4>
 
 #[cfg(test)]
 mod tests {

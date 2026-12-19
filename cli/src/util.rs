@@ -1,5 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
+// <dc 46988928-630e-4ce6-ba0f-d6d03a96b7c6>
 /// Makes a path absolute and lexically normalized (no `.` or `..`),
 /// without touching the file system.
 pub fn abs(p: &Path) -> PathBuf {
@@ -16,7 +17,9 @@ pub fn abs(p: &Path) -> PathBuf {
     }
     out
 }
+// </dc 46988928-630e-4ce6-ba0f-d6d03a96b7c6>
 
+// <dc 79f10a6d-2fa0-412f-8a0a-67b4808c6f8f>
 /// Path as shown to users: relative to the working directory when inside
 /// it, with `/` separators on every operating system.
 pub fn display(p: &Path) -> String {
@@ -24,13 +27,17 @@ pub fn display(p: &Path) -> String {
     let rel = std::env::current_dir().ok().map(|c| abs(&c)).and_then(|c| p.strip_prefix(c).ok().map(Path::to_path_buf));
     rel.unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
+// </dc 79f10a6d-2fa0-412f-8a0a-67b4808c6f8f>
 
+// <dc e13d454b-f38c-437f-971b-1da52b10124c>
 /// The first paragraph of a comment: the text up to the first blank line,
 /// ignoring leading blank lines. Lines are joined with a single space.
 pub fn summary(comment: &str) -> String {
     comment.lines().skip_while(|l| l.trim().is_empty()).take_while(|l| !l.trim().is_empty()).map(str::trim).collect::<Vec<_>>().join(" ")
 }
+// </dc e13d454b-f38c-437f-971b-1da52b10124c>
 
+// <dc 452ac6a3-7071-4ae6-b46c-2695ec5b21fd>
 /// Best-effort line (1-based) of a YAML mapping key, searching from `from`
 /// (1-based). Falls back to `from`, because the YAML parser keeps no positions.
 pub fn find_key_line(text: &str, key: &str, from: usize) -> usize {
@@ -44,6 +51,7 @@ pub fn find_key_line(text: &str, key: &str, from: usize) -> usize {
     }
     from.max(1)
 }
+// </dc 452ac6a3-7071-4ae6-b46c-2695ec5b21fd>
 
 #[cfg(test)]
 mod tests {
