@@ -23,6 +23,11 @@ export class Service {
 
   /** Called when dc reports a language delegate that is not installed; extension.ts sets it to offer a download. */
   onMissingDelegate: (info: dc.DelegateInfo) => void = () => {};
+  /**
+   * What to tell the user about a missing delegate that will not be offered (again), or undefined to stay quiet while
+   * the offer is pending; extension.ts sets it from the prompt state.
+   */
+  delegateNotice: (info: dc.DelegateInfo) => string | undefined = () => undefined;
 
   constructor(setup: ServiceSetup) {
     this.extensionPath = setup.extensionPath;
@@ -63,10 +68,12 @@ export class Service {
       r = await dc.show(this.options(doc), this.cwdFor(doc), doc.uri.fsPath, line, doc.getText());
     } catch (e) {
       const empty = { schemaVersion: dc.SUPPORTED_SCHEMA_VERSION, file: doc.uri.fsPath, line, comments: [], warnings: [] };
-      // A missing delegate is offered for download (see delegateUi.ts); hover and panel stay quiet meanwhile.
+      // A missing delegate is offered for download (see delegateUi.ts); hover and panel stay quiet meanwhile. Once the
+      // offer is declined, the panel says why there are no comments (a hover shows only comments, so it stays quiet).
       if (e instanceof dc.MissingDelegateError) {
         this.onMissingDelegate(e.info);
-        return empty;
+        const notice = this.delegateNotice(e.info);
+        return notice ? { ...empty, warnings: [notice] } : empty;
       }
       // A file type dc cannot scan (json, txt, ...) simply has no comments; it is not worth an error.
       if (e instanceof dc.DcError && e.kind === "failed" && e.message.includes("unsupported file type")) return empty;

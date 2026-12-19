@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { registerCommands } from "./commands.ts";
 import { offer, promptState } from "./delegateUi.ts";
+import { missingDelegateNotice } from "./delegates.ts";
 import { registerDiagnostics } from "./diagnostics.ts";
 import { registerHover } from "./hover.ts";
 import { PanelProvider } from "./panel.ts";
@@ -27,8 +28,14 @@ export function activate(ctx: vscode.ExtensionContext): void {
   svc.onMissingDelegate = (info) => {
     // A dc of another release (dc.path) looks in its own version's directory, which may already hold the delegate.
     if (svc.delegateDirs.learn(info.version)) return refreshAll();
-    void offer(info, { context: ctx, prompts, out, installed: refreshAll });
+    // Declining (or a failed download) turns the quiet wait into a visible notice, so relint once when this offer did
+    // that. Only then: a refresh reports the missing delegate again, and must not come back here to refresh again.
+    const wasOffering = prompts.shouldOffer(info.language);
+    void offer(info, { context: ctx, prompts, out, installed: refreshAll }).then(() => {
+      if (wasOffering && !prompts.shouldOffer(info.language)) refreshAll();
+    });
   };
+  svc.delegateNotice = (info) => missingDelegateNotice(info, prompts.shouldOffer(info.language));
 
   // Sidecars are read from disk by dc, so a change to one invalidates cached answers for every open file.
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.dc.yaml");

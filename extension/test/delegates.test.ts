@@ -10,6 +10,7 @@ import {
   download,
   expectedSha256,
   manualInstall,
+  missingDelegateNotice,
   PromptState,
   storageDir,
   verify,
@@ -27,31 +28,44 @@ const info = (over: Partial<DelegateInfo> = {}): DelegateInfo => ({
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const BYTES = new TextEncoder().encode("#!/bin/sh\necho delegate\n");
 
-/** Answers each URL from a table; unknown URLs are 404. Records every URL asked for. */
+/** Answers each URL from a table; unknown URLs are 404. Records every URL asked for, and the options of each call. */
 function fakeFetch(table: Record<string, Uint8Array | string>) {
   const asked: string[] = [];
-  const fetcher = (async (input: string | URL | Request) => {
+  const inits: (RequestInit | undefined)[] = [];
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     asked.push(url);
+    inits.push(init);
     const body = table[url];
     if (body === undefined) return new Response("not found", { status: 404, statusText: "Not Found" });
     return new Response(body as BodyInit, { status: 200 });
   }) as typeof fetch;
-  return { fetcher, asked };
+  return { fetcher, asked, inits };
 }
 
-/** An in-memory file system with the four calls download may use. */
-function fakeFs(seed: Record<string, Uint8Array> = {}) {
+/** An in-memory file system with the calls download may use. Records the calls in order as `op path`. */
+function fakeFs(seed: Record<string, Uint8Array> = {}, fail: { rename?: boolean } = {}) {
   const files = new Map<string, Uint8Array>(Object.entries(seed));
   const modes = new Map<string, number>();
   const dirs: string[] = [];
+  const calls: string[] = [];
   const fs = {
-    mkdir: async (p: unknown) => (dirs.push(String(p)), undefined),
-    writeFile: async (p: unknown, data: unknown) => void files.set(String(p), data as Uint8Array),
-    rm: async (p: unknown) => void files.delete(String(p)),
-    chmod: async (p: unknown, mode: unknown) => void modes.set(String(p), Number(mode)),
+    mkdir: async (p: unknown) => (calls.push(`mkdir ${p}`), dirs.push(String(p)), undefined),
+    writeFile: async (p: unknown, data: unknown) => (calls.push(`writeFile ${p}`), void files.set(String(p), data as Uint8Array)),
+    rm: async (p: unknown) => (calls.push(`rm ${p}`), void files.delete(String(p))),
+    chmod: async (p: unknown, mode: unknown) => (calls.push(`chmod ${p}`), void modes.set(String(p), Number(mode))),
+    rename: async (from: unknown, to: unknown) => {
+      calls.push(`rename ${from} ${to}`);
+      if (fail.rename) throw new Error("EBUSY: the file is in use");
+      const data = files.get(String(from));
+      if (data === undefined) throw new Error(`ENOENT: ${from}`);
+      files.delete(String(from));
+      files.set(String(to), data);
+      const mode = modes.get(String(from));
+      if (mode !== undefined) (modes.delete(String(from)), modes.set(String(to), mode));
+    },
   } as unknown as Parameters<typeof download>[3];
-  return { fs, files, modes, dirs };
+  return { fs, files, modes, dirs, calls };
 }
 
 test("assetUrls_derives_sums_beside_the_asset", () => {
@@ -104,7 +118,7 @@ test("DelegateDirs starts with the extension's dc version and learns the version
 test("download_writes_and_chmods_on_a_match", async () => {
   for (const asset of ["dc-rust-x86_64-unknown-linux-musl", "dc-rust-x86_64-pc-windows-msvc.exe"]) {
     const i = info({ asset, url: `${BASE}/${asset}` });
-    const { fetcher, asked } = fakeFetch({ [i.url]: BYTES, [`${BASE}/SHA256SUMS`]: `${sha(BYTES)}  ${asset}\n` });
+    const { fetcher, asked, inits } = fakeFetch({ [i.url]: BYTES, [`${BASE}/SHA256SUMS`]: `${sha(BYTES)}  ${asset}\n` });
     const f = fakeFs();
     const dir = path.join("/g", "delegates", "0.3.0");
     const got = await download(i, dir, fetcher, f.fs);
@@ -115,7 +129,22 @@ test("download_writes_and_chmods_on_a_match", async () => {
     assert.equal(f.modes.get(want), 0o755);
     assert.ok(f.dirs.includes(dir));
     assert.deepEqual(asked.sort(), [`${BASE}/SHA256SUMS`, i.url].sort());
+    // Written beside the target and renamed into place, so dc never sees a half-written delegate.
+    const tmp = `${want}.tmp`;
+    assert.deepEqual(f.calls, [`mkdir ${dir}`, `writeFile ${tmp}`, `chmod ${tmp}`, `rename ${tmp} ${want}`]);
+    // Neither download can hang for ever.
+    assert.equal(inits.length, 2);
+    for (const init of inits) assert.ok(init?.signal instanceof AbortSignal, "fetch was called without a timeout signal");
   }
+});
+
+test("download removes the temporary file when the install fails", async () => {
+  const i = info();
+  const { fetcher } = fakeFetch({ [i.url]: BYTES, [`${BASE}/SHA256SUMS`]: `${sha(BYTES)}  ${i.asset}\n` });
+  const f = fakeFs({}, { rename: true });
+  await assert.rejects(download(i, "/d", fetcher, f.fs), (e: unknown) => e instanceof DcError && e.message.includes("EBUSY"));
+  assert.equal(f.files.size, 0, [...f.files.keys()].join(", "));
+  assert.ok(f.calls.includes(`rm ${path.join("/d", "dc-rust")}.tmp`), f.calls.join("\n"));
 });
 
 test("download_deletes_and_throws_on_a_mismatch", async () => {
@@ -123,6 +152,8 @@ test("download_deletes_and_throws_on_a_mismatch", async () => {
   const { fetcher } = fakeFetch({ [i.url]: BYTES, [`${BASE}/SHA256SUMS`]: `${"0".repeat(64)}  ${i.asset}\n` });
   const dir = "/g/delegates/0.3.0";
   const f = fakeFs({ [path.join(dir, "dc-rust")]: new Uint8Array([1, 2]) }); // a partial file from an earlier attempt
+  // Nothing may be written before the checksum is known to match.
+  (f.fs as { writeFile: unknown }).writeFile = async (p: unknown) => assert.fail(`wrote ${p} before verifying`);
   await assert.rejects(download(i, dir, fetcher, f.fs), (e: unknown) => {
     assert.ok(e instanceof DcError);
     assert.equal(e.kind, "failed");
@@ -162,6 +193,11 @@ test("download_rejects_a_hostile_asset_or_url", async () => {
     { url: "http://github.com/mhvelplund/directors-comment/releases/download/v0.3.0/dc-rust-x86_64-unknown-linux-musl" },
     { url: "https://github.com.evil.example/dc-rust-x86_64-unknown-linux-musl" },
     { url: `${BASE}/dc-go-x86_64-unknown-linux-musl` }, // the URL names a different file than the asset
+    { url: "https://github.com@evil.example/mhvelplund/directors-comment/releases/download/v0.3.0/dc-rust-x86_64-unknown-linux-musl" },
+    { url: "https://github.com/someone-else/directors-comment/releases/download/v0.3.0/dc-rust-x86_64-unknown-linux-musl" },
+    { url: "https://github.com/mhvelplund/other-repo/releases/download/v0.3.0/dc-rust-x86_64-unknown-linux-musl" },
+    { url: "https://github.com/mhvelplund/directors-comment/releases/download/v9.9.9/dc-rust-x86_64-unknown-linux-musl" }, // another version
+    { url: "https://github.com/mhvelplund/directors-comment/raw/main/dc-rust-x86_64-unknown-linux-musl" },
     { name: "../../dc-rust" },
     { name: "dc-go" }, // the name does not match the language
     { language: "rust; rm -rf ~", name: "dc-rust; rm -rf ~" },
@@ -245,4 +281,23 @@ test("manualInstall names the version and language for the platform", () => {
     manualInstall(info(), "win32"),
     "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.ps1))) -Version v0.3.0 -Delegate rust",
   );
+});
+
+test("missingDelegateNotice is silent while a download may still be offered", () => {
+  assert.equal(missingDelegateNotice(info(), true), undefined);
+});
+
+test("missingDelegateNotice says why comments are not read once the offer was declined", () => {
+  const linux = missingDelegateNotice(info(), false, "linux");
+  assert.equal(
+    linux,
+    `Comments in rust files are not read: dc-rust is not installed. To install it, run: ${manualInstall(info(), "linux")}`,
+  );
+  const dev = missingDelegateNotice(info({ version: "0.4.0-dev" }), false, "linux") ?? "";
+  assert.match(dev, /^Comments in rust files are not read: dc-rust is not installed\. /);
+  assert.match(dev, /DC_DELEGATE_DIR or PATH/);
+  assert.ok(!dev.includes("curl"), dev);
+  // Fields that fail the checks are not echoed into a command to run.
+  const hostile = missingDelegateNotice(info({ language: "rust; rm -rf ~", name: "dc-rust; rm -rf ~" }), false, "linux") ?? "";
+  assert.ok(hostile.length > 0 && !hostile.includes("rm -rf"), hostile);
 });

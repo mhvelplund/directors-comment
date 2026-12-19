@@ -22,12 +22,20 @@ export function registerDiagnostics(svc: Service, out: vscode.OutputChannel): vs
         ? await dc.lintDisk(svc.options(), cwd, doc.uri.fsPath)
         : await dc.lintBuffer(svc.options(doc), cwd, doc.uri.fsPath, doc.getText());
       if (latest.get(key) !== version || doc.isClosed) return; // a newer edit superseded this run
-      // A missing delegate is offered for download instead of being shown as a squiggle (see delegateUi.ts).
+      // A missing delegate is offered for download instead of being shown as a squiggle (see delegateUi.ts). Once the
+      // offer is declined, one Information diagnostic on line 1 says the file's comments are not read.
       for (const info of r.missingDelegates) svc.onMissingDelegate(info);
       const here = path.resolve(doc.uri.fsPath);
       const items: vscode.Diagnostic[] = [];
       for (const f of r.diagnostics) {
         if (path.resolve(cwd, f.file) !== here) continue;
+        const notice = f.code === "missing-delegate" && f.delegate ? svc.delegateNotice(f.delegate) : undefined;
+        if (notice && !items.some((d) => d.code === "missing-delegate")) {
+          const d = new vscode.Diagnostic(new vscode.Range(0, 0, 0, doc.lineAt(0).text.length), notice, vscode.DiagnosticSeverity.Information);
+          d.code = f.code;
+          d.source = "dc";
+          items.push(d);
+        }
         // "unsupported" only says dc has no tokenizer for this file type, which is not worth a squiggle.
         if (f.code === "unsupported" || f.code === "missing-delegate") continue;
         const line = Math.min(Math.max(f.line - 1, 0), Math.max(doc.lineCount - 1, 0));

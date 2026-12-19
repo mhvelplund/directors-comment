@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -89,10 +90,22 @@ test("columns count scalar values; the editor counts UTF-16 units", () => {
   assert.equal(columnToUtf16("ab", 10), 2);
 });
 
-// Against the real binary, when one has been built (mise run build). Skipped otherwise.
-const bin = fileURLToPath(new URL(`../../cli/target/debug/dc${process.platform === "win32" ? ".exe" : ""}`, import.meta.url));
+// Against the real binary, when one has been built (mise run build), and the Go delegate it needs. Skipped otherwise.
+const exe = process.platform === "win32" ? ".exe" : "";
+const bin = fileURLToPath(new URL(`../../cli/target/debug/dc${exe}`, import.meta.url));
 const fixture = fileURLToPath(new URL("../../cli/tests/fixtures/spec", import.meta.url));
-test("real dc: unsaved text is linted and shown", { skip: !existsSync(bin) }, async () => {
+/** The directories dc searches for delegates (its --delegate-dir aside), as it searches them. */
+const delegateDirs = [
+  ...(process.env.DC_DELEGATE_DIR ?? "").split(path.delimiter).filter((d) => d !== ""),
+  ...(process.env.PATH ?? "").split(path.delimiter).filter((d) => path.isAbsolute(d)),
+];
+const hasGoDelegate = delegateDirs.some((d) => existsSync(path.join(d, `dc-go${exe}`)));
+const realSkip = !existsSync(bin)
+  ? `no dc at ${bin}: run mise run build`
+  : !hasGoDelegate
+    ? "no dc-go on DC_DELEGATE_DIR or PATH: run mise run build and put cli/target/debug on one of them"
+    : false;
+test("real dc: unsaved text is linted and shown", { skip: realSkip }, async () => {
   const o = { path: bin, gitRoot: false };
   const lint = await lintBuffer(o, fixture, "src/main.go", "package main\n// <dc 0>\nfunc main() {}\n");
   assert.equal(lint.diagnostics[0].code, "unclosed-span");
@@ -198,6 +211,15 @@ test("env_is_passed_to_the_runner", async () => {
   await show({ ...opts(run), env: { DC_DELEGATE_DIR: "/store" } }, "/w", "f.rs", 1, "");
   assert.deepEqual(env, { DC_DELEGATE_DIR: "/store" });
   assert.equal(timeout, 15000); // a call may start a delegate, which is slower than dc alone
+});
+
+test("lintBuffer and lintDisk also allow 15000 ms by default", async () => {
+  const timeouts: number[] = [];
+  const lint = JSON.stringify({ schemaVersion: 1, diagnostics: [], summary: { errors: 0, warnings: 0 } });
+  const run: Runner = async (_c, _a, o) => (timeouts.push(o.timeoutMs), { code: 0, stdout: lint, stderr: "" });
+  await lintBuffer(opts(run), "/w", "f.rs", "");
+  await lintDisk(opts(run), "/w", ".f.rs.dc.yaml");
+  assert.deepEqual(timeouts, [15000, 15000]);
 });
 
 test("spawnRunner merges env over the process environment", async () => {

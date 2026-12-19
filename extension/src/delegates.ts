@@ -6,6 +6,10 @@ import * as path from "node:path";
 import { DcError, type DelegateInfo } from "./dc.ts";
 
 const INSTALL_BASE = "https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts";
+/** Where every release asset lives; a download URL must point below the release of the version it claims. */
+const RELEASES_PATH = "/mhvelplund/directors-comment/releases/download/";
+/** The longest either download may take, so a stalled connection cannot leave the progress notification up for ever. */
+const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 /** The asset itself, and the release's combined checksum file in the same download directory. */
 export function assetUrls(info: DelegateInfo): { asset: string; sums: string } {
@@ -85,7 +89,15 @@ export function problemWith(info: DelegateInfo): string | undefined {
   } catch {
     return `unexpected download URL "${info.url}"`;
   }
-  if (!info.url.startsWith("https://github.com/") || url.protocol !== "https:" || url.host !== "github.com" || !url.pathname.endsWith(`/${a}`)) {
+  if (
+    !info.url.startsWith("https://github.com/") ||
+    url.protocol !== "https:" ||
+    url.host !== "github.com" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    !url.pathname.startsWith(`${RELEASES_PATH}v${info.version}/`) ||
+    !url.pathname.endsWith(`/${a}`)
+  ) {
     return `unexpected download URL "${info.url}"`;
   }
   return undefined;
@@ -98,26 +110,47 @@ export function manualInstall(info: DelegateInfo, platform: NodeJS.Platform = pr
     : `curl -fsSL ${INSTALL_BASE}/install.sh | sh -s -- v${info.version} ${info.language}`;
 }
 
+/**
+ * What to show once the user will not be asked (declined this session, or "Don't ask again"), so a file whose comments
+ * are not read does not look like a file without comments; undefined while a download may still be offered.
+ */
+export function missingDelegateNotice(info: DelegateInfo, offering: boolean, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (offering) return undefined;
+  const dev = isDevVersion(info.version);
+  // The fields come from a subprocess: only checked ones are echoed, and only checked ones end up in a command.
+  if (problemWith(info) && !(dev && /^[a-z0-9][a-z0-9_]*$/.test(info.language) && info.name === `dc-${info.language}`)) {
+    return "Comments in this file are not read: its language delegate is not installed.";
+  }
+  const head = `Comments in ${info.language} files are not read: ${info.name} is not installed.`;
+  if (dev) return `${head} This dc is a development build: build ${info.name} and put it in a directory on DC_DELEGATE_DIR or PATH.`;
+  return `${head} To install it, run: ${manualInstall(info, platform)}`;
+}
+
 async function fetchBytes(fetcher: typeof fetch, url: string): Promise<Uint8Array> {
   let res: Response;
   try {
-    res = await fetcher(url);
+    res = await fetcher(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   } catch (e) {
     throw new DcError("failed", `cannot download ${url}: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!res.ok) throw new DcError("failed", `cannot download ${url}: HTTP ${res.status} ${res.statusText}`.trimEnd());
-  return new Uint8Array(await res.arrayBuffer());
+  try {
+    return new Uint8Array(await res.arrayBuffer());
+  } catch (e) {
+    throw new DcError("failed", `cannot download ${url}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 /**
  * Fetches the delegate and `SHA256SUMS`, checks the sha256 and installs it as `dir/dc-<language>[.exe]` (without the
- * target suffix, which is the name dc looks for), executable. Nothing is installed unless the checksum matches.
+ * target suffix, which is the name dc looks for), executable. Nothing is written unless the checksum matches, and the
+ * file is written beside the target and renamed into place, so dc never finds a half-written delegate.
  */
 export async function download(
   info: DelegateInfo,
   dir: string,
   fetcher: typeof fetch,
-  fs: Pick<typeof fsp, "mkdir" | "writeFile" | "rm" | "chmod">,
+  fs: Pick<typeof fsp, "mkdir" | "writeFile" | "rm" | "chmod" | "rename">,
 ): Promise<string> {
   const problem = problemWith(info);
   if (problem) throw new DcError("failed", problem);
@@ -130,12 +163,14 @@ export async function download(
     await fs.rm(target, { force: true });
     throw new DcError("failed", `checksum mismatch for ${info.asset}`);
   }
+  const tmp = `${target}.tmp`;
   try {
     await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(target, bytes, { mode: 0o755 });
-    await fs.chmod(target, 0o755);
+    await fs.writeFile(tmp, bytes, { mode: 0o755 });
+    await fs.chmod(tmp, 0o755);
+    await fs.rename(tmp, target);
   } catch (e) {
-    await fs.rm(target, { force: true }).catch(() => {});
+    await fs.rm(tmp, { force: true }).catch(() => {});
     throw new DcError("failed", `cannot install ${target}: ${e instanceof Error ? e.message : String(e)}`);
   }
   return target;
