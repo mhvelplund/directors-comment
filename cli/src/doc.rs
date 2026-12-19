@@ -12,12 +12,14 @@ pub enum Severity {
 }
 
 impl Severity {
+    // <dc 1b18132a-0768-4559-a6d1-da8e68963bf3>
     pub fn as_str(self) -> &'static str {
         match self {
             Severity::Error => "error",
             Severity::Warning => "warning",
         }
     }
+    // </dc 1b18132a-0768-4559-a6d1-da8e68963bf3>
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,12 +39,14 @@ pub enum Kind {
 }
 
 impl Kind {
+    // <dc d5a714e0-45b3-41c4-bf70-e5df40ea8416>
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Span => "span",
             Kind::Point => "point",
         }
     }
+    // </dc d5a714e0-45b3-41c4-bf70-e5df40ea8416>
 }
 
 /// A valid span or point anchor.
@@ -75,6 +79,7 @@ struct Raw {
     trailing: bool,
 }
 
+// <dc 4913e38f-c135-47f6-920c-69323f21349c>
 pub fn analyze(scan: &Scan) -> Doc {
     let mut doc = Doc::default();
     let mut order: Vec<String> = Vec::new();
@@ -143,18 +148,23 @@ pub fn analyze(scan: &Scan) -> Doc {
     doc.diags.sort_by_key(|d| (d.line, d.col));
     doc
 }
+// </dc 4913e38f-c135-47f6-920c-69323f21349c>
 
 impl Doc {
+    // <dc d9a05e89-da46-4f4c-a43b-d927bf373a89>
     fn error(&mut self, line: usize, col: usize, code: &'static str, message: String) {
         self.diags.push(Diag { line, col, severity: Severity::Error, code, message });
     }
+    // </dc d9a05e89-da46-4f4c-a43b-d927bf373a89>
 
+    // <dc 8a4194f7-87ba-4b36-a624-41e95fc6c7ca>
     /// Items covering a line, innermost first.
     pub fn covering(&self, line: usize) -> Vec<&Item> {
         let mut v: Vec<&Item> = self.items.iter().filter(|i| i.start <= line && line <= i.end).collect();
         v.sort_by(|a, b| (a.end - a.start).cmp(&(b.end - b.start)).then(a.start.cmp(&b.start)).then(a.id.cmp(&b.id)));
         v
     }
+    // </dc 8a4194f7-87ba-4b36-a624-41e95fc6c7ca>
 }
 
 #[cfg(test)]
