@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
-          install_args: pipx:commitizen
+          install_args: uv pipx:commitizen
           cache: false
       - name: Title is a Conventional Commit
         env:
