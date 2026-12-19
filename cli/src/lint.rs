@@ -37,6 +37,8 @@ struct Linter<'a> {
     findings: Vec<Finding>,
     /// Ids anchored in each source file; `None` if the file cannot be read or scanned.
     ids: HashMap<PathBuf, Option<HashSet<String>>>,
+    /// The malformed override files already reported, by message: one finding per file per run, not per source file.
+    bad_overrides: HashSet<String>,
 }
 
 // <dc ef29f317-fab6-4d7c-8016-ee15ba0135d9>
@@ -52,7 +54,7 @@ pub fn lint(ctx: &mut Ctx, paths: &[String], git_root: bool) -> Result<Vec<Findi
             return Err(format!("{p}: no such file or directory"));
         }
     }
-    let mut l = Linter { ctx, resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
+    let mut l = Linter { ctx, resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new(), bad_overrides: HashSet::new() };
     let (sidecars, sources): (Vec<_>, Vec<_>) =
         files.into_iter().partition(|(p, _)| p.file_name().is_some_and(|n| crate::lang::is_sidecar_name(&n.to_string_lossy())));
     for (p, explicit) in &sources {
@@ -67,7 +69,7 @@ pub fn lint(ctx: &mut Ctx, paths: &[String], git_root: bool) -> Result<Vec<Findi
 
 // <dc 5e0c1d52-6d8a-4b57-9a0e-3c1f7b2d8a41>
 pub fn lint_buffer(ctx: &mut Ctx, file: &str, bytes: Vec<u8>, git_root: bool) -> Vec<Finding> {
-    let mut l = Linter { ctx, resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new() };
+    let mut l = Linter { ctx, resolver: Resolver::new(git_root), findings: Vec::new(), ids: HashMap::new(), bad_overrides: HashSet::new() };
     l.source(&abs(Path::new(file)), true, Some(bytes));
     finish(l.findings)
 }
@@ -249,6 +251,11 @@ impl Linter<'_> {
     /// Reports a file that could not be scanned. An unsupported file is a warning, and only when it was named
     /// explicitly; a missing or failed delegate is always an error, so the run can never pass without checking it.
     fn scan_failed(&mut self, path: &Path, explicit: bool, e: ScanError) {
+        if let ScanError::BadOverride(why) = &e
+            && !self.bad_overrides.insert(why.clone())
+        {
+            return;
+        }
         let unsupported = matches!(e, ScanError::Unsupported | ScanError::Ambiguous(_));
         if explicit || !unsupported {
             let (code, message, delegate) = e.describe();

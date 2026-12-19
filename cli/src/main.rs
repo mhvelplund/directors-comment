@@ -110,13 +110,24 @@ impl LangOptions {
         Ok(true)
     }
 
-    /// A context for these options. `--lang` must name a language of the registry that applies to `file`.
-    fn ctx(self, file: &str) -> Result<Ctx, String> {
+    /// A context for these options. `--lang` must name a language of the registry that applies to `file`; the error
+    /// is the exit code, after the message is printed.
+    fn ctx(self, file: &str) -> Result<Ctx, u8> {
         let mut ctx = Ctx::new(self.delegate_dir);
         if let Some(lang) = &self.lang {
-            let registry = ctx.registry_for(abs(Path::new(file)).parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+            let registry = match ctx.registry_for(abs(Path::new(file)).parent().unwrap_or(Path::new("."))) {
+                Ok(r) => r,
+                // The project's file is broken, not the command line: no usage text.
+                Err(e) => {
+                    eprintln!("dc: invalid language override: {e}");
+                    return Err(2);
+                }
+            };
             if !registry.has_language(lang) {
-                return Err(format!("unknown language `{lang}` for --lang; known languages: {}", registry.names().join(", ")));
+                return Err(usage_error(&format!(
+                    "unknown language `{lang}` for --lang; known languages: {}",
+                    registry.names().join(", ")
+                )));
             }
         }
         ctx.lang = self.lang;
@@ -168,7 +179,7 @@ fn run_show(args: &[String]) -> u8 {
     let file = show::parse_target(target).map_or(target, |(f, _)| f);
     let mut ctx = match opts.ctx(file) {
         Ok(c) => c,
-        Err(e) => return usage_error(&e),
+        Err(code) => return code,
     };
     match show::show(&mut ctx, target, git_root, buffer) {
         Ok(v) => {
@@ -221,6 +232,9 @@ fn run_lint(args: &[String]) -> u8 {
     }
     if stdin_name.is_none() {
         for (flag, set) in [("--lang", opts.lang.is_some()), ("--language-id", opts.language_id.is_some())] {
+            if set && paths.is_empty() {
+                return usage_error(&format!("{flag} needs --stdin-filename <file>: it applies only to lint of stdin"));
+            }
             if set {
                 return usage_error(&format!("{flag} cannot be combined with paths"));
             }
@@ -232,7 +246,7 @@ fn run_lint(args: &[String]) -> u8 {
         }
         let mut ctx = match opts.ctx(&name) {
             Ok(c) => c,
-            Err(e) => return usage_error(&e),
+            Err(code) => return code,
         };
         match read_stdin() {
             Ok(bytes) => Ok(lint::lint_buffer(&mut ctx, &name, bytes, git_root)),

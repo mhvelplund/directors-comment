@@ -768,7 +768,7 @@ fn override_language_names_that_are_not_lowercase_words_are_bad_languages_and_st
         assert_eq!(code, 2, "{tag}: {out}{err}");
         let v: Value = serde_json::from_str(&out).unwrap();
         let codes: Vec<&str> = v["diagnostics"].as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap()).collect();
-        assert!(!codes.is_empty() && codes.iter().all(|c| *c == "bad-languages"), "{tag}: {out}");
+        assert_eq!(codes, vec!["bad-languages"], "{tag}: {out}");
         assert!(out.contains("not a valid language name"), "{tag}: {out}");
         let (code, out, err) = run(&["show", "a.rs:2"]);
         assert_eq!(code, 2, "{tag}: {out}{err}");
@@ -855,4 +855,50 @@ fn a_sidecar_entry_for_a_file_without_anchors_is_unanchored() {
         assert!(out.contains(".b.sh.dc.yaml:1:1: error[unanchored-entry]: id `gone` has no anchor in b.sh"), "{args:?}: {out}");
         assert!(!out.contains("missing-delegate"), "{args:?}: {out}");
     }
+}
+
+#[test]
+fn a_malformed_override_is_reported_once_per_run() {
+    let dir = project(
+        "bad-override-once",
+        &[("a.rs", RUST_TEXT), ("b.txt", "notes\n"), ("c.sh", "# <dc c/>\necho\n"), (".dc-languages.yaml", "rust: [not, a, mapping\n")],
+    );
+    let (code, out, err) = output(dc_cmd().args(["lint", "--format", "json"]).current_dir(&dir));
+    assert_eq!(code, 2, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let bad = v["diagnostics"].as_array().unwrap().iter().filter(|d| d["code"] == "bad-languages").count();
+    assert_eq!(bad, 1, "{out}");
+}
+
+#[test]
+fn lang_without_paths_or_stdin_filename_says_it_needs_stdin_filename() {
+    let dir = project("lang-no-stdin", &[("x.rs", RUST_TEXT)]);
+    for flag in ["--lang", "--language-id"] {
+        let (code, _, err) = output(dc_cmd().args(["lint", flag, "rust"]).current_dir(&dir));
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains(&format!("{flag} needs --stdin-filename")), "{err}");
+    }
+}
+
+#[test]
+fn a_malformed_override_with_lang_is_not_a_usage_error() {
+    let dir = project("bad-override-lang", &[("a.rs", RUST_TEXT), (".dc-languages.yaml", "rust: [not, a, mapping\n")]);
+    let (code, out, err) = output(dc_cmd().args(["show", "--lang", "rust", "a.rs:2"]).current_dir(&dir));
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains(".dc-languages.yaml") && err.contains("invalid language override"), "{err}");
+    assert!(!err.contains("Usage:"), "{err}");
+    let (code, out, err) = dc_stdin_in(&dir, &["lint", "--stdin-filename", "a.rs", "--lang", "rust"], RUST_TEXT);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains(".dc-languages.yaml") && !err.contains("Usage:"), "{err}");
+}
+
+/// Like `dc_stdin`, in any directory.
+fn dc_stdin_in(dir: &Path, args: &[&str], input: &str) -> (i32, String, String) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child =
+        dc_cmd().args(args).current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
 }
