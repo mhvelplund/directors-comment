@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { applyInsertions, commentLine, delimitersFor, generateId, ID_PATTERN, planInsertion } from "../src/anchors.ts";
+import { applyInsertions, applyRemovals, planRemoval, commentLine, delimitersFor, generateId, ID_PATTERN, planInsertion } from "../src/anchors.ts";
 import { lintBuffer } from "../src/dc.ts";
 
 const slash = delimitersFor("go")!;
@@ -63,3 +63,20 @@ for (const [lang, file, text] of cases) {
     }
   });
 }
+
+test("planRemoval deletes standalone tags, strips trailing ones and reports what it cannot handle", () => {
+  const src = ["// <dc a>", "x := 1 // <dc 1/>", "  // </dc a>", "y // <dc ab/>", "z /* <dc 1/> */ // not ours"].join("\n");
+  const lines = src.split("\n");
+  assert.deepEqual(planRemoval(lines, "a", slash), { edits: [{ line: 0, text: null }, { line: 2, text: null }], unrecognized: [] });
+  const one = planRemoval(lines, "1", slash);
+  assert.deepEqual(one.edits, [{ line: 1, text: "x := 1" }]);
+  assert.deepEqual(one.unrecognized, [5]);
+  assert.equal(applyRemovals(src, planRemoval(lines, "a", slash).edits), ["x := 1 // <dc 1/>", "y // <dc ab/>", "z /* <dc 1/> */ // not ours"].join("\n"));
+});
+
+test("planRemoval handles block comments, any tag case, case-sensitive ids and unknown languages", () => {
+  const css = delimitersFor("css")!;
+  assert.deepEqual(planRemoval(["/* <DC Id> */", "a { }", "x /* </Dc Id> */"], "Id", css).edits, [{ line: 0, text: null }, { line: 2, text: "x" }]);
+  assert.deepEqual(planRemoval(["# <dc id/>"], "ID", undefined).edits, []);
+  assert.deepEqual(planRemoval(["# <dc id/>", "x = 1 -- <dc id/>"], "id", undefined).edits, [{ line: 0, text: null }, { line: 1, text: "x = 1" }]);
+});

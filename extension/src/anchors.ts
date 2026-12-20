@@ -85,3 +85,58 @@ export function applyInsertions(text: string, plan: Insertion[]): string {
   for (const ins of [...plan].sort((a, b) => b.beforeLine - a.beforeLine)) lines.splice(ins.beforeLine, 0, ins.text);
   return lines.join(eol);
 }
+
+export interface LineEdit {
+  /** 0-based line. */
+  line: number;
+  /** The new text of the line, or null to delete the whole line. */
+  text: string | null;
+}
+
+export interface RemovalPlan {
+  edits: LineEdit[];
+  /** Lines (1-based) that mention the anchor in a shape this does not know how to remove safely. */
+  unrecognized: number[];
+}
+
+/** Openers tried when the language is unknown; an anchor is alone in its comment, so only the opener matters. */
+const GENERIC: Delimiters[] = [{ line: "//" }, { line: "#" }, { line: "--" }, { line: ";" }, { line: "%" }, { block: ["/*", "*/"] }, { block: ["<!--", "-->"] }];
+
+/**
+ * Plans the removal of every tag of anchor `id` (`<dc id>`, `</dc id>`, `<dc id/>`; ids are case-sensitive, the tag name is
+ * not). A tag alone on its line takes the line with it; a trailing anchor (`x = 1 // <dc 1/>`) loses only its comment.
+ */
+export function planRemoval(lines: string[], id: string, d: Delimiters | undefined): RemovalPlan {
+  const tag = new RegExp(`<\\/?[dD][cC]\\s+${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\/?>`);
+  const pairs = (d ? [d] : GENERIC).flatMap((s): [string, string][] => [
+    ...(s.line ? [[s.line, ""] as [string, string]] : []),
+    ...(s.block ? [s.block] : []),
+  ]);
+  const edits: LineEdit[] = [];
+  const unrecognized: number[] = [];
+  lines.forEach((text, line) => {
+    const m = tag.exec(text);
+    if (!m) return;
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + m[0].length);
+    for (const [open, close] of pairs) {
+      if (after.trim() !== close) continue;
+      if (before.trim() === open) return void edits.push({ line, text: null });
+      const trailing = new RegExp(`^(.*\\S)\\s*${open.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`).exec(before);
+      if (trailing) return void edits.push({ line, text: trailing[1] });
+    }
+    unrecognized.push(line + 1);
+  });
+  return { edits, unrecognized };
+}
+
+/** Applies a removal plan to the text, for checking the result with `dc lint` before the editor is touched. */
+export function applyRemovals(text: string, edits: LineEdit[]): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  for (const e of [...edits].sort((a, b) => b.line - a.line)) {
+    if (e.text === null) lines.splice(e.line, 1);
+    else lines[e.line] = e.text;
+  }
+  return lines.join(eol);
+}

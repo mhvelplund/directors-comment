@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { registerCommands } from "./commands.ts";
+import { registerContextKeys } from "./contextKey.ts";
 import { installNow } from "./delegateUi.ts";
 import { registerDiagnostics } from "./diagnostics.ts";
 import { registerHover } from "./hover.ts";
@@ -16,11 +17,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
   const panel = new PanelProvider(svc, out);
   const diagnostics = registerDiagnostics(svc, out);
+  const contextKeys = registerContextKeys(svc);
 
   // Language delegates are downloaded on request into global storage, per dc version (see delegateUi.ts).
   const refreshAll = () => {
     svc.invalidate();
     panel.refresh();
+    contextKeys.refresh();
     diagnostics.relintAll();
   };
   svc.onMissingDelegate = (info) => {
@@ -67,13 +70,14 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("dc.installSkill", () => installWithProgress(out)),
     vscode.window.registerWebviewViewProvider("dc.panel", panel),
-    vscode.window.onDidChangeTextEditorSelection(() => panel.refresh()),
-    vscode.window.onDidChangeActiveTextEditor(() => panel.refresh()),
-    vscode.workspace.onDidChangeTextDocument(() => panel.refresh()),
+    vscode.window.onDidChangeTextEditorSelection(() => (panel.refresh(), contextKeys.refresh())),
+    vscode.window.onDidChangeActiveTextEditor(() => (panel.refresh(), contextKeys.refresh())),
+    vscode.workspace.onDidChangeTextDocument(() => (panel.refresh(), contextKeys.refresh())),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("dc")) {
         svc.invalidate();
         panel.refresh();
+        contextKeys.refresh();
         diagnostics.relintAll();
       }
     }),

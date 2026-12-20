@@ -6,7 +6,17 @@ pointed to by tiny `<dc id>` anchors in source comments.
 - **Side panel** following the cursor: the comments covering the current line.
 - **Hover** over annotated code.
 - **Diagnostics** from `dc lint`, for unsaved edits too.
-- **Commands:** *Director's Comments: Go to Comment* and *Insert Anchor*.
+- **Edit, create and delete comments** from the command palette (bind your own keys to `dc.editComment`,
+  `dc.createComment`, `dc.deleteComment`) or from the **Comments** submenu of the editor's right-click menu. Edit and Delete
+  act on the comment covering the cursor (a quick pick asks which one when several do); Delete is offered only there.
+  - *Edit Comment* opens the sidecar at the comment's entry (and offers to create the entry when the anchor has none).
+  - *Create Comment* adds a point anchor at the cursor, or a span around the selected lines, and an empty entry in the
+    nearest existing sidecar (the file's own, the directory's `.dc.yaml`, then parents, as `dc` resolves ids); with none,
+    it creates `.<file>.dc.yaml`. The sidecar opens with the cursor in the new entry. The anchor is checked with `dc lint`
+    first.
+  - *Delete Comment* removes the anchors (a span's two tags, or a point anchor, trailing ones included) and the sidecar
+    entry, after a confirmation. The sidecar is saved; the source stays an unsaved edit. One undo restores the source.
+  - *Go to Comment* and *Insert Anchor* are kept as the old names of Edit and Create, for existing keybindings.
 - **Sidecar schemas** for `.dc.yaml` files (completion and validation need the Red Hat YAML extension).
 
 The extension runs the `dc` CLI, which must be installed. Set `dc.path` if it is not on `PATH`. It needs a `dc` that supports
