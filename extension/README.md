@@ -18,7 +18,7 @@ The extension runs the `dc` CLI, which must be installed. Set `dc.path` if it is
 `dc-python`, `dc-c`, `dc-cpp`, `dc-shell`, `dc-markdown`). The release VSIX bundles `dc`, not the delegates.
 
 When you open a file whose delegate is missing, the panel says so (*Comments in rust files are not read: dc-rust is
-not installed*) and shows a **Download dc-rust** link; the command *Director's Comments: Download Missing Language
+not installed*) and shows a **Download dc-rust** button; the command *Director's Comments: Download Missing Language
 Delegate* does the same. The extension never downloads anything on its own. The version is the one the running `dc`
 reports.
 
@@ -26,6 +26,9 @@ The download fetches the delegate for your platform and the release's `SHA256SUM
 sha256 matches, and keeps it in the extension's global storage, under `delegates/<version>/`. Comments for that
 language then appear without a restart. If the download fails, the error shows the install script command to run by
 hand.
+
+After a download, older versions of that delegate are removed from the extension's storage, together with any version
+folder that is left empty.
 
 The extension passes its delegate directory to `dc` in `DC_DELEGATE_DIR`, ahead of any directories you set there
 yourself, and `dc` also searches `PATH`, so delegates installed with the install scripts work too.

@@ -28,7 +28,7 @@ export function renderPanel(r: ShowResult | null): string {
   const warn = r.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join("");
   // `info.name` was checked by the caller (problemWith) before it was set here; escaped anyway.
   const get = r.downloadableDelegate
-    ? `<p><a href="command:dc.installDelegate?${encodeURIComponent(JSON.stringify([r.downloadableDelegate.name]))}">Download ${esc(r.downloadableDelegate.name)}</a></p>`
+    ? `<p><a class="button" href="command:dc.installDelegate?${encodeURIComponent(JSON.stringify([r.downloadableDelegate.name]))}">Download ${esc(r.downloadableDelegate.name)}</a></p>`
     : "";
   if (r.comments.length === 0) return `${warn}${get}<p class="meta">No comments cover line ${r.line}.</p>`;
   return warn + r.comments.map(entry).join("");

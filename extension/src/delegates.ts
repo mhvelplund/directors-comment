@@ -34,6 +34,46 @@ export function storageDir(globalStorage: string, version: string): string {
   return path.join(globalStorage, "delegates", version);
 }
 
+/**
+ * After `info` was installed, removes that delegate from the other version folders under `delegates/`, and the folders
+ * left empty. Only release-version folders are visited and only the file named exactly like the delegate is removed.
+ * Best effort: a file in use (Windows) or a vanished folder is skipped. Returns the files removed.
+ */
+export async function pruneOldVersions(
+  globalStorage: string,
+  info: DelegateInfo,
+  fs: Pick<typeof fsp, "readdir" | "rm" | "rmdir">,
+): Promise<string[]> {
+  const root = path.join(globalStorage, "delegates");
+  const removed: string[] = [];
+  let versions: string[];
+  try {
+    versions = await fs.readdir(root);
+  } catch {
+    return removed;
+  }
+  for (const version of versions) {
+    if (!RELEASE_VERSION.test(version) || version === info.version) continue;
+    const dir = path.join(root, version);
+    let files: string[] = [];
+    try {
+      files = await fs.readdir(dir);
+    } catch {
+      continue; // not a folder, or gone
+    }
+    for (const name of files.filter((n) => n === info.name || n === `${info.name}.exe`)) {
+      try {
+        await fs.rm(path.join(dir, name), { force: true });
+        removed.push(path.join(dir, name));
+      } catch {
+        // in use or not ours to remove: leave it
+      }
+    }
+    await fs.rmdir(dir).catch(() => {}); // fails, and is left alone, while other delegates are in it
+  }
+  return removed;
+}
+
 /** `DC_DELEGATE_DIR` for dc: the extension's directories first, then any the user already set. */
 export function delegateDirList(ours: string[], existing: string | undefined, delimiter: string): string {
   return [...ours, ...(existing ? [existing] : [])].join(delimiter);
