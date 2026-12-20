@@ -1,3 +1,9 @@
+## v1.1.0 (2026-12-20)
+
+### Feat
+
+- **extension**: edit, create and delete comments (#20)
+
 ## v1.0.2 (2026-12-20)
 
 ### Fix
