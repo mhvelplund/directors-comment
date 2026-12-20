@@ -28,7 +28,7 @@ code --install-extension directors-comment-<platform>-<version>.vsix
 ```
 
 (or *Extensions: Install from VSIX...* in the command palette). The VSIX bundles `dc` but no delegates: the first time
-you open a file whose delegate is missing, the extension offers to download it from the matching release, checks it
+you open a file whose delegate is missing, the panel offers a link to download it from the matching release, checks it
 against `SHA256SUMS` and keeps it in its own storage. See [the extension's notes](extension/README.md).
 
 **CLI:** to fetch the right binary, verified against its checksum, into `~/.local/bin` (`DC_INSTALL_DIR` changes it):

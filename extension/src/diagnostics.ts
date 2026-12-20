@@ -2,6 +2,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { debounce } from "./cache.ts";
 import * as dc from "./dc.ts";
+import { missingDelegateNotice } from "./delegates.ts";
 import { report, type Service } from "./service.ts";
 
 /** Publishes `dc lint` findings as editor diagnostics, for unsaved text as well as saved. */
@@ -22,14 +23,14 @@ export function registerDiagnostics(svc: Service, out: vscode.OutputChannel): vs
         ? await dc.lintDisk(svc.options(), cwd, doc.uri.fsPath)
         : await dc.lintBuffer(svc.options(doc), cwd, doc.uri.fsPath, doc.getText());
       if (latest.get(key) !== version || doc.isClosed) return; // a newer edit superseded this run
-      // A missing delegate is offered for download instead of being shown as a squiggle (see delegateUi.ts). Once the
-      // offer is declined, one Information diagnostic on line 1 says the file's comments are not read.
+      // A missing delegate is one Information diagnostic on line 1 saying the file's comments are not read; the panel
+      // links to the download (see delegateUi.ts).
       for (const info of r.missingDelegates) svc.onMissingDelegate(info);
       const here = path.resolve(doc.uri.fsPath);
       const items: vscode.Diagnostic[] = [];
       for (const f of r.diagnostics) {
         if (path.resolve(cwd, f.file) !== here) continue;
-        const notice = f.code === "missing-delegate" && f.delegate ? svc.delegateNotice(f.delegate) : undefined;
+        const notice = f.code === "missing-delegate" && f.delegate ? missingDelegateNotice(f.delegate) : undefined;
         if (notice && !items.some((d) => d.code === "missing-delegate")) {
           const d = new vscode.Diagnostic(new vscode.Range(0, 0, 0, doc.lineAt(0).text.length), notice, vscode.DiagnosticSeverity.Information);
           d.code = f.code;

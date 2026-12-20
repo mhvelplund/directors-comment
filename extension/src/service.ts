@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { bundledName, ensureExecutable, resolveDcPath } from "./binary.ts";
 import { Cache } from "./cache.ts";
 import * as dc from "./dc.ts";
-import { DelegateDirs, delegateDirList } from "./delegates.ts";
+import { DelegateDirs, delegateDirList, isDevVersion, missingDelegateNotice, problemWith } from "./delegates.ts";
 
 export interface ServiceSetup {
   extensionPath: string;
@@ -20,14 +20,11 @@ export class Service {
 
   private readonly extensionPath: string;
   readonly delegateDirs: DelegateDirs;
+  /** The latest delegate dc reported missing, for the download command. */
+  lastMissing: dc.DelegateInfo | undefined;
 
-  /** Called when dc reports a language delegate that is not installed; extension.ts sets it to offer a download. */
+  /** Called when dc reports a language delegate that is not installed; extension.ts sets it. */
   onMissingDelegate: (info: dc.DelegateInfo) => void = () => {};
-  /**
-   * What to tell the user about a missing delegate that will not be offered (again), or undefined to stay quiet while
-   * the offer is pending; extension.ts sets it from the prompt state.
-   */
-  delegateNotice: (info: dc.DelegateInfo) => string | undefined = () => undefined;
 
   constructor(setup: ServiceSetup) {
     this.extensionPath = setup.extensionPath;
@@ -68,12 +65,14 @@ export class Service {
       r = await dc.show(this.options(doc), this.cwdFor(doc), doc.uri.fsPath, line, doc.getText());
     } catch (e) {
       const empty = { schemaVersion: dc.SUPPORTED_SCHEMA_VERSION, file: doc.uri.fsPath, line, comments: [], warnings: [] };
-      // A missing delegate is offered for download (see delegateUi.ts); hover and panel stay quiet meanwhile. Once the
-      // offer is declined, the panel says why there are no comments (a hover shows only comments, so it stays quiet).
+      // A missing delegate: the panel says why there are no comments and links to the download (see delegateUi.ts); a
+      // hover shows only comments, so it stays quiet.
       if (e instanceof dc.MissingDelegateError) {
         this.onMissingDelegate(e.info);
-        const notice = this.delegateNotice(e.info);
-        return notice ? { ...empty, warnings: [notice] } : empty;
+        const notice = missingDelegateNotice(e.info);
+        // A development build has no release to download from; its notice says what to do instead.
+        const downloadable = !isDevVersion(e.info.version) && !problemWith(e.info);
+        return { ...empty, warnings: [notice], ...(downloadable ? { downloadableDelegate: e.info } : {}) };
       }
       // A file type dc cannot scan (json, txt, ...) simply has no comments; it is not worth an error.
       if (e instanceof dc.DcError && e.kind === "failed" && e.message.includes("unsupported file type")) return empty;

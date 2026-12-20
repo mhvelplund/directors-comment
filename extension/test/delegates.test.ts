@@ -11,7 +11,6 @@ import {
   expectedSha256,
   manualInstall,
   missingDelegateNotice,
-  PromptState,
   storageDir,
   verify,
 } from "../src/delegates.ts";
@@ -237,41 +236,6 @@ test("download turns a network error into a DcError", async () => {
   await assert.rejects(download(info(), "/d", fetcher, fakeFs().fs), (e: DcError) => e instanceof DcError && e.message.includes("fetch failed"));
 });
 
-test("promptstate_declined_is_not_repeated_in_session", () => {
-  let stored: string[] = [];
-  const p = new PromptState(() => stored, (v) => (stored = v));
-  assert.ok(p.shouldOffer("rust"));
-  p.declined("rust");
-  assert.ok(!p.shouldOffer("rust"));
-  assert.ok(p.shouldOffer("go"));
-  assert.deepEqual(stored, []); // a session decline is not persisted
-  assert.ok(new PromptState(() => stored, (v) => (stored = v)).shouldOffer("rust"));
-});
-
-test("promptstate_never_persists", () => {
-  let stored: string[] = [];
-  const p = new PromptState(() => stored, (v) => (stored = v));
-  p.never("rust");
-  p.never("rust");
-  assert.deepEqual(stored, ["rust"]);
-  assert.deepEqual(p.neverList(), ["rust"]);
-  const later = new PromptState(() => stored, (v) => (stored = v));
-  assert.ok(!later.shouldOffer("rust"));
-  assert.ok(later.shouldOffer("go"));
-});
-
-test("promptstate claims one prompt per language at a time", () => {
-  const p = new PromptState(() => [], () => {});
-  assert.ok(p.claim("rust"));
-  assert.ok(!p.claim("rust")); // lint and show both report the missing delegate; one prompt is enough
-  assert.ok(p.claim("go"));
-  p.release("rust");
-  assert.ok(p.claim("rust"));
-  p.release("rust");
-  p.declined("rust");
-  assert.ok(!p.claim("rust"));
-});
-
 test("manualInstall names the version and language for the platform", () => {
   assert.equal(
     manualInstall(info(), "linux"),
@@ -283,21 +247,17 @@ test("manualInstall names the version and language for the platform", () => {
   );
 });
 
-test("missingDelegateNotice is silent while a download may still be offered", () => {
-  assert.equal(missingDelegateNotice(info(), true), undefined);
-});
-
-test("missingDelegateNotice says why comments are not read once the offer was declined", () => {
-  const linux = missingDelegateNotice(info(), false, "linux");
+test("missingDelegateNotice says why comments are not read", () => {
+  const linux = missingDelegateNotice(info(), "linux");
   assert.equal(
     linux,
     `Comments in rust files are not read: dc-rust is not installed. To install it, run: ${manualInstall(info(), "linux")}`,
   );
-  const dev = missingDelegateNotice(info({ version: "0.4.0-dev" }), false, "linux") ?? "";
+  const dev = missingDelegateNotice(info({ version: "0.4.0-dev" }), "linux");
   assert.match(dev, /^Comments in rust files are not read: dc-rust is not installed\. /);
   assert.match(dev, /DC_DELEGATE_DIR or PATH/);
   assert.ok(!dev.includes("curl"), dev);
   // Fields that fail the checks are not echoed into a command to run.
-  const hostile = missingDelegateNotice(info({ language: "rust; rm -rf ~", name: "dc-rust; rm -rf ~" }), false, "linux") ?? "";
+  const hostile = missingDelegateNotice(info({ language: "rust; rm -rf ~", name: "dc-rust; rm -rf ~" }), "linux");
   assert.ok(hostile.length > 0 && !hostile.includes("rm -rf"), hostile);
 });

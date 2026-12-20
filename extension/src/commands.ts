@@ -83,7 +83,7 @@ async function insertAnchor(svc: Service, out: vscode.OutputChannel): Promise<vo
     const missing = current.missingDelegates[0];
     if (missing) {
       svc.onMissingDelegate(missing);
-      return void vscode.window.showErrorMessage(`Not inserted: dc cannot check this file until ${missing.name} is installed.`);
+      return void vscode.window.showErrorMessage(`Not inserted: dc cannot check this file until ${missing.name} is installed (use the Download link in the Director's Comments panel).`);
     }
     // Errors the file already had do not block the insertion; only ones the new anchor would add.
     const before = errorsOf(current);

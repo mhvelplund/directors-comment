@@ -64,6 +64,8 @@ export interface ShowResult {
   line: number;
   comments: Comment[];
   warnings: string[];
+  /** Set by the extension, not dc: the delegate this file needs and that the panel can offer to download. */
+  downloadableDelegate?: DelegateInfo;
 }
 
 export interface Diagnostic {
