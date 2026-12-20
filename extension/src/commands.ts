@@ -179,6 +179,7 @@ async function deleteComment(svc: Service, out: vscode.OutputChannel): Promise<v
   try {
     const pick = await pickComment(svc, ed, "Delete which comment?");
     if (!pick) return;
+    const version = doc.version;
     const lines = doc.getText().split(/\r?\n/);
     const plan = planRemoval(lines, pick.id, delimitersFor(doc.languageId));
     if (plan.edits.length === 0 || plan.unrecognized.length > 0) {
@@ -191,17 +192,25 @@ async function deleteComment(svc: Service, out: vscode.OutputChannel): Promise<v
     const problem = await checkEdit(svc, doc, applyRemovals(doc.getText(), plan.edits), "Not deleted");
     if (problem) return void vscode.window.showErrorMessage(problem);
 
+    // The plan is by line number: the buffer must not have changed since it was made.
+    if (doc.version !== version) return void vscode.window.showErrorMessage("Not deleted: the file changed meanwhile. Try again.");
     const we = new vscode.WorkspaceEdit();
-    for (const e of plan.edits) {
-      if (e.text !== null) {
-        we.replace(doc.uri, doc.lineAt(e.line).range, e.text);
-      } else if (e.line + 1 < doc.lineCount) {
-        we.delete(doc.uri, new vscode.Range(e.line, 0, e.line + 1, 0));
+    const gone = plan.edits.filter((e) => e.text === null).map((e) => e.line).sort((a, b) => a - b);
+    for (const e of plan.edits) if (e.text !== null) we.replace(doc.uri, doc.lineAt(e.line).range, e.text);
+    // One range per run of adjacent lines, so deletions at the end of the file cannot overlap.
+    for (let i = 0; i < gone.length; ) {
+      let j = i;
+      while (j + 1 < gone.length && gone[j + 1] === gone[j] + 1) j++;
+      const first = gone[i];
+      const last = gone[j];
+      if (last + 1 < doc.lineCount) {
+        we.delete(doc.uri, new vscode.Range(first, 0, last + 1, 0));
       } else {
-        // The last line has no line break after it: take the one before it.
-        const from = e.line > 0 ? doc.lineAt(e.line - 1).range.end : new vscode.Position(0, 0);
-        we.delete(doc.uri, new vscode.Range(from, doc.lineAt(e.line).range.end));
+        // The last line has no line break after it: take the one before the run.
+        const from = first > 0 ? doc.lineAt(first - 1).range.end : new vscode.Position(0, 0);
+        we.delete(doc.uri, new vscode.Range(from, doc.lineAt(last).range.end));
       }
+      i = j + 1;
     }
     let sidecarUri: vscode.Uri | undefined;
     let leftover: string | undefined;

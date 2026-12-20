@@ -76,3 +76,12 @@ test("keys may be quoted either way or bare", () => {
   assert.deepEqual(["alpha", "beta", "0", "nope"].map((id) => findKeyLine(lines, id)), [0, 1, 2, 0]);
   assert.equal(findKeyLine(['"a.go":', "  x: 1", '"b.go":', "  x: 2"], "x", "b.go"), 3);
 });
+
+test("a body line that looks like a key is not an entry", () => {
+  const file = '"0": |\n  7: first step\n"7": real\n';
+  assert.equal(findKeyLine(file.split("\n"), "7"), 2);
+  assert.equal(removeEntry(file, "file", "7", "x").text, '"0": |\n  7: first step\n');
+  assert.equal(addEntry('"0": |\n  7: step\n', "file", "7", "x").existed, false);
+  const dir = '"a.go":\n  "0": |\n    7: step\n  "7": real\n';
+  assert.equal(removeEntry(dir, "dir", "7", "a.go").text, '"a.go":\n  "0": |\n    7: step\n');
+});

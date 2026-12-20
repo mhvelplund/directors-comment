@@ -25,7 +25,8 @@ export function isDirSidecar(file: string): boolean {
 /**
  * The sidecar a new comment for `file` goes into: the first one that exists in the order dc resolves ids (the file's own
  * sidecar, the directory's `.dc.yaml`, then each parent's, nearest first), or else the file's own sidecar, to be created.
- * The walk ends after a directory holding `.git` when `gitRoot` is set. A `root: true` marker needs no check: the first
+ * This mirrors the CLI's resolution (spec, Resolution) because `dc` cannot yet name the sidecar for a new id; the test in
+ * test/sidecars.test.ts pins the order. The walk ends after a directory holding `.git` when `gitRoot` is set. A `root: true` marker needs no check: the first
  * existing sidecar wins, so the walk never gets past one.
  */
 export function chooseSidecar(file: string, io: SidecarIo, gitRoot: boolean): SidecarChoice {
@@ -115,13 +116,16 @@ function findEntry(lines: string[], id: string, relPath?: string): number {
   const re = keyRegex(id);
   if (relPath === undefined) {
     // A per-file sidecar has the ids at the top level; a lenient search also finds them when the layout is unknown.
-    for (let i = 0; i < lines.length; i++) if (re.test(lines[i])) return i;
+    for (let i = 0; i < lines.length; i++) if (re.exec(lines[i])?.[1].length === 0) return i;
     return -1;
   }
   const fileKey = findFileKey(lines, relPath);
   if (fileKey < 0) return -1;
   const end = blockEnd(lines, fileKey);
-  for (let i = fileKey + 1; i <= end; i++) if (re.test(lines[i])) return i;
+  // Only keys at the entries' own indent count: a deeper line is the body of some comment, not an id.
+  const first = lines.slice(fileKey + 1, end + 1).find((l) => !isBlank(l));
+  const indent = first ? indentOf(first) : 0;
+  for (let i = fileKey + 1; i <= end; i++) if (re.exec(lines[i])?.[1].length === indent) return i;
   return -1;
 }
 

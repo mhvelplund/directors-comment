@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
+import * as path from "node:path";
 import { debounce } from "./cache.ts";
+import { isSidecarName } from "./dc.ts";
 import type { Service } from "./service.ts";
 
 /**
@@ -12,7 +14,7 @@ export function registerContextKeys(svc: Service): { refresh: () => void } {
   const update = async () => {
     const n = ++seq;
     const ed = vscode.window.activeTextEditor;
-    set("dc.isSidecar", !!ed && !svc.supports(ed.document));
+    set("dc.isSidecar", !!ed && isSidecarName(path.basename(ed.document.uri.fsPath)));
     let on = false;
     if (ed && svc.supports(ed.document)) {
       try {
