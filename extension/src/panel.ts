@@ -60,5 +60,8 @@ section { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8
 code, pre { font-family: var(--vscode-editor-font-family); }
 pre { overflow-x: auto; background: var(--vscode-textCodeBlock-background); padding: 6px; }
 a { color: var(--vscode-textLink-foreground); }
+a.button { display: inline-block; padding: 4px 12px; border-radius: 2px; text-decoration: none; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+a.button:hover { background: var(--vscode-button-hoverBackground); }
+a.button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 </style></head><body>${body}</body></html>`;
 }

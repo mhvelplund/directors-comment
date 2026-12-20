@@ -10,6 +10,7 @@ import {
   download,
   expectedSha256,
   manualInstall,
+  pruneOldVersions,
   missingDelegateNotice,
   storageDir,
   verify,
@@ -260,4 +261,51 @@ test("missingDelegateNotice says why comments are not read", () => {
   // Fields that fail the checks are not echoed into a command to run.
   const hostile = missingDelegateNotice(info({ language: "rust; rm -rf ~", name: "dc-rust; rm -rf ~" }), "linux");
   assert.ok(hostile.length > 0 && !hostile.includes("rm -rf"), hostile);
+});
+
+/** A folder tree: a path maps to its entries; a file has no entry. */
+function fakeTree(tree: Record<string, string[]>, failRm: string[] = []) {
+  const fs = {
+    readdir: async (p: unknown) => {
+      const e = tree[String(p)];
+      if (!e) throw new Error(`ENOTDIR: ${p}`);
+      return [...e];
+    },
+    rm: async (p: unknown) => {
+      if (failRm.includes(String(p))) throw new Error("EBUSY");
+      const dir = path.dirname(String(p));
+      tree[dir] = (tree[dir] ?? []).filter((n) => n !== path.basename(String(p)));
+    },
+    rmdir: async (p: unknown) => {
+      if ((tree[String(p)] ?? []).length > 0) throw new Error("ENOTEMPTY");
+      delete tree[String(p)];
+    },
+  } as unknown as Parameters<typeof pruneOldVersions>[2];
+  return { fs, tree };
+}
+
+const D = path.join("/g", "delegates");
+
+test("pruneOldVersions removes the delegate from older versions and the folders it empties", async () => {
+  const t = fakeTree({
+    [D]: ["0.9.0", "1.0.0", "1.0.1", "latest", "notes.txt"],
+    [path.join(D, "0.9.0")]: ["dc-rust.exe"],
+    [path.join(D, "1.0.0")]: ["dc-rust.exe", "dc-go.exe"],
+    [path.join(D, "1.0.1")]: ["dc-rust.exe"],
+    [path.join(D, "latest")]: ["dc-rust.exe"],
+  });
+  const removed = await pruneOldVersions("/g", info({ version: "1.0.1" }), t.fs);
+  assert.deepEqual(removed, [path.join(D, "0.9.0", "dc-rust.exe"), path.join(D, "1.0.0", "dc-rust.exe")]);
+  assert.equal(t.tree[path.join(D, "0.9.0")], undefined); // emptied, so removed
+  assert.deepEqual(t.tree[path.join(D, "1.0.0")], ["dc-go.exe"]); // another language's delegate keeps its folder
+  assert.deepEqual(t.tree[path.join(D, "1.0.1")], ["dc-rust.exe"]); // the current version is untouched
+  assert.deepEqual(t.tree[path.join(D, "latest")], ["dc-rust.exe"]); // not a release version: not ours
+});
+
+test("pruneOldVersions handles the bare name, a missing delegates folder and a file in use", async () => {
+  const bare = fakeTree({ [D]: ["1.0.0"], [path.join(D, "1.0.0")]: ["dc-rust"] });
+  assert.deepEqual(await pruneOldVersions("/g", info({ version: "1.0.1" }), bare.fs), [path.join(D, "1.0.0", "dc-rust")]);
+  assert.deepEqual(await pruneOldVersions("/g", info(), fakeTree({}).fs), []);
+  const busy = fakeTree({ [D]: ["1.0.0"], [path.join(D, "1.0.0")]: ["dc-rust.exe"] }, [path.join(D, "1.0.0", "dc-rust.exe")]);
+  assert.deepEqual(await pruneOldVersions("/g", info({ version: "1.0.1" }), busy.fs), []);
 });

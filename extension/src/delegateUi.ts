@@ -3,7 +3,7 @@
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
 import type { DelegateInfo } from "./dc.ts";
-import { download, isDevVersion, manualInstall, problemWith, storageDir } from "./delegates.ts";
+import { download, isDevVersion, manualInstall, problemWith, pruneOldVersions, storageDir } from "./delegates.ts";
 
 export interface InstallContext {
   context: vscode.ExtensionContext;
@@ -44,6 +44,11 @@ async function install(info: DelegateInfo, ctx: InstallContext): Promise<void> {
       () => download(info, dir, fetch, fs),
     );
     ctx.out.appendLine(`Installed ${file}`);
+    try {
+      for (const gone of await pruneOldVersions(ctx.context.globalStorageUri.fsPath, info, fs)) ctx.out.appendLine(`Removed ${gone}`);
+    } catch (e) {
+      ctx.out.appendLine(`Could not remove older versions: ${e instanceof Error ? e.message : String(e)}`);
+    }
     ctx.installed();
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
