@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import * as path from "node:path";
+import { test } from "node:test";
+import { addEntry, chooseSidecar, findKeyLine, relPathFor, removeEntry } from "../src/sidecars.ts";
+
+const p = (...s: string[]) => path.resolve("/proj", ...s);
+const has = (...files: string[]) => ({ exists: (f: string) => files.map((x) => path.resolve(x)).includes(path.resolve(f)) });
+
+test("the file's own sidecar wins, then the directory's, then parents nearest first", () => {
+  const file = p("src", "a", "main.go");
+  assert.deepEqual(chooseSidecar(file, has(p("src/a/.main.go.dc.yaml"), p("src/a/.dc.yaml")), false), {
+    path: p("src/a/.main.go.dc.yaml"), kind: "file", isNew: false,
+  });
+  assert.deepEqual(chooseSidecar(file, has(p("src/a/.dc.yaml"), p("src/.dc.yaml")), false), { path: p("src/a/.dc.yaml"), kind: "dir", isNew: false });
+  assert.deepEqual(chooseSidecar(file, has(p(".dc.yaml"), p("src/.dc.yaml")), false), { path: p("src/.dc.yaml"), kind: "dir", isNew: false });
+});
+
+test("without any sidecar the file's own is created; a .git directory ends the search when asked", () => {
+  const file = p("src", "main.go");
+  const fresh = { path: p("src/.main.go.dc.yaml"), kind: "file", isNew: true };
+  assert.deepEqual(chooseSidecar(file, has(), false), fresh);
+  assert.deepEqual(chooseSidecar(file, has(p("src/.git"), p(".dc.yaml")), true), fresh);
+  assert.equal(chooseSidecar(file, has(p("src/.git"), p(".dc.yaml")), false).path, p(".dc.yaml"));
+});
+
+test("relPathFor uses forward slashes", () => {
+  assert.equal(relPathFor(p("src/.dc.yaml"), p("src/a/b.go")), "a/b.go");
+});
+
+test("a file sidecar gets a quoted key and an empty block at the end", () => {
+  const r = addEntry('"0": first\n', "file", "7", "x.go");
+  assert.equal(r.text, '"0": first\n"7": |\n  \n');
+  assert.deepEqual([r.line, r.column, r.existed], [2, 2, false]);
+  assert.equal(addEntry("", "file", "a-b", "x.go").text, '"a-b": |\n  \n');
+});
+
+test("an id that already has an entry is left alone", () => {
+  const r = addEntry('"0": first\n"7": |\n  hi\n', "file", "7", "x.go");
+  assert.deepEqual([r.existed, r.line], [true, 1]);
+});
+
+test("a dir sidecar gets the entry under the file's key, or a new key", () => {
+  const text = '"a.go":\n  "1": one\n\n"b.go":\n  "2": two\n';
+  const under = addEntry(text, "dir", "9", "a.go");
+  assert.equal(under.text, '"a.go":\n  "1": one\n  "9": |\n    \n\n"b.go":\n  "2": two\n');
+  assert.deepEqual([under.line, under.column], [3, 4]);
+  const fresh = addEntry(text, "dir", "9", "c.go");
+  assert.equal(fresh.text, text + '"c.go":\n  "9": |\n    \n');
+});
+
+test("a dir sidecar with a metadata document keeps it, and keys are looked up in the comments document only", () => {
+  const text = "root: true\n---\n";
+  assert.equal(addEntry(text, "dir", "1", "a.go").text, 'root: true\n---\n"a.go":\n  "1": |\n    \n');
+  assert.equal(addEntry("a.go: 1\n---\n", "dir", "1", "a.go").text, 'a.go: 1\n---\n"a.go":\n  "1": |\n    \n');
+});
+
+test("entries keep the file's line endings", () => {
+  assert.equal(addEntry('"0": x\r\n', "file", "1", "a").text, '"0": x\r\n"1": |\r\n  \r\n');
+});
+
+test("removing an entry takes its whole block and nothing else", () => {
+  const text = '"0": |\n  one\n\n  more\n\n"1": two\n"2": |\n  three\n';
+  assert.equal(removeEntry(text, "file", "0", "x").text, '\n"1": two\n"2": |\n  three\n');
+  assert.equal(removeEntry(text, "file", "2", "x").text, '"0": |\n  one\n\n  more\n\n"1": two\n');
+  assert.equal(removeEntry(text, "file", "9", "x").removed, false);
+});
+
+test("removing the last entry of a file in a dir sidecar removes the file key too", () => {
+  const text = 'root: true\n---\n"a.go":\n  "1": one\n"b.go":\n  "1": uno\n  "2": dos\n';
+  assert.equal(removeEntry(text, "dir", "1", "a.go").text, 'root: true\n---\n"b.go":\n  "1": uno\n  "2": dos\n');
+  assert.equal(removeEntry(text, "dir", "1", "b.go").text, 'root: true\n---\n"a.go":\n  "1": one\n"b.go":\n  "2": dos\n');
+});
+
+test("keys may be quoted either way or bare", () => {
+  const lines = ["alpha: a", "'beta': b", '"0": c'];
+  assert.deepEqual(["alpha", "beta", "0", "nope"].map((id) => findKeyLine(lines, id)), [0, 1, 2, 0]);
+  assert.equal(findKeyLine(['"a.go":', "  x: 1", '"b.go":', "  x: 2"], "x", "b.go"), 3);
+});

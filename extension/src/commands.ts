@@ -1,110 +1,229 @@
+import { existsSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { applyInsertions, delimitersFor, generateId, ID_PATTERN, planInsertion } from "./anchors.ts";
+import { applyInsertions, applyRemovals, delimitersFor, generateId, ID_PATTERN, planInsertion, planRemoval } from "./anchors.ts";
 import * as dc from "./dc.ts";
 import { report, type Service } from "./service.ts";
+import { addEntry, chooseSidecar, findKeyLine, isDirSidecar, relPathFor, removeEntry } from "./sidecars.ts";
 
 export function registerCommands(svc: Service, out: vscode.OutputChannel): vscode.Disposable {
+  const edit = () => editComment(svc, out);
+  const create = () => createComment(svc, out);
   return vscode.Disposable.from(
-    vscode.commands.registerCommand("dc.goToComment", () => goToComment(svc, out)),
-    vscode.commands.registerCommand("dc.insertAnchor", () => insertAnchor(svc, out)),
+    vscode.commands.registerCommand("dc.editComment", edit),
+    vscode.commands.registerCommand("dc.createComment", create),
+    vscode.commands.registerCommand("dc.deleteComment", () => deleteComment(svc, out)),
+    // The older command ids stay, so keybindings made for them keep working.
+    vscode.commands.registerCommand("dc.goToComment", edit),
+    vscode.commands.registerCommand("dc.insertAnchor", create),
   );
 }
 
-/** Opens the sidecar entry of a comment covering the cursor; asks which one when several cover it. */
-async function goToComment(svc: Service, out: vscode.OutputChannel): Promise<void> {
+/** The active source editor, or a message saying there is none. */
+function sourceEditor(svc: Service): vscode.TextEditor | undefined {
   const ed = vscode.window.activeTextEditor;
-  if (!ed || !svc.supports(ed.document)) return void vscode.window.showInformationMessage("No source file is active.");
+  if (ed && svc.supports(ed.document)) return ed;
+  void vscode.window.showInformationMessage("No source file is active.");
+  return undefined;
+}
+
+/** The comment covering the cursor to act on; asks which when several cover it. */
+async function pickComment(svc: Service, ed: vscode.TextEditor, placeHolder: string): Promise<dc.Comment | undefined> {
+  const r = await svc.showAt(ed.document, ed.selection.active.line + 1);
+  if (r.comments.length === 0) return void vscode.window.showInformationMessage("No director's comment covers this line.");
+  if (r.comments.length === 1) return r.comments[0];
+  const chosen = await vscode.window.showQuickPick(
+    r.comments.map((c) => ({
+      label: c.id,
+      description: `${c.kind}, lines ${c.startLine}\u2013${c.endLine}`,
+      detail: c.summary ?? "No comment in any sidecar",
+      c,
+    })),
+    { placeHolder },
+  );
+  return chosen?.c;
+}
+
+function wholeDocument(doc: vscode.TextDocument): vscode.Range {
+  return new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
+}
+
+/** Opens the sidecar entry of a comment covering the cursor; creates an empty one when the anchor has none yet. */
+async function editComment(svc: Service, out: vscode.OutputChannel): Promise<void> {
+  const ed = sourceEditor(svc);
+  if (!ed) return;
   try {
-    const r = await svc.showAt(ed.document, ed.selection.active.line + 1);
-    if (r.comments.length === 0) return void vscode.window.showInformationMessage("No director's comment covers this line.");
-    let pick = r.comments[0];
-    if (r.comments.length > 1) {
-      const chosen = await vscode.window.showQuickPick(
-        r.comments.map((c) => ({
-          label: c.id,
-          description: `${c.kind}, lines ${c.startLine}\u2013${c.endLine}`,
-          detail: c.summary ?? "No comment in any sidecar",
-          c,
-        })),
-        { placeHolder: "Go to which comment?" },
-      );
-      if (!chosen) return;
-      pick = chosen.c;
+    const pick = await pickComment(svc, ed, "Edit which comment?");
+    if (!pick) return;
+    const file = ed.document.uri.fsPath;
+    if (!pick.source) {
+      const answer = await vscode.window.showInformationMessage(`Anchor ${pick.id} has no comment in any sidecar yet.`, "Create It");
+      if (answer) await addStub(svc, ed.document, pick.id);
+      return;
     }
-    if (!pick.source) return void vscode.window.showInformationMessage(`Anchor ${pick.id} has no comment in any sidecar yet.`);
-    const file = vscode.Uri.file(path.resolve(svc.cwdFor(ed.document), pick.source));
-    const doc = await vscode.workspace.openTextDocument(file);
-    const line = findKeyLine(doc.getText().split(/\r?\n/), pick.id);
-    const pos = new vscode.Position(line, 0);
+    const sidecar = path.resolve(svc.cwdFor(ed.document), pick.source);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(sidecar));
+    const rel = isDirSidecar(sidecar) ? relPathFor(sidecar, file) : undefined;
+    const pos = new vscode.Position(findKeyLine(doc.getText().split(/\r?\n/), pick.id, rel), 0);
     await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos) });
   } catch (e) {
     report(out, e);
   }
 }
 
-/** The line of a YAML key, quoted or not; 0 when it is not found. */
-export function findKeyLine(lines: string[], id: string): number {
-  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`^\\s*(?:"${esc}"|'${esc}'|${esc})\\s*:`);
-  const i = lines.findIndex((l) => re.test(l));
-  return i < 0 ? 0 : i;
+/**
+ * Adds an empty entry for `id` to the sidecar `dc` would pick (see chooseSidecar), as part of `we` when given, and
+ * returns where the cursor goes once it is applied. Nothing is written when the id already has an entry.
+ */
+async function planStub(svc: Service, doc: vscode.TextDocument, id: string, we: vscode.WorkspaceEdit) {
+  const file = doc.uri.fsPath;
+  const choice = chooseSidecar(file, { exists: existsSync }, svc.options(doc).gitRoot);
+  const uri = vscode.Uri.file(choice.path);
+  const current = choice.isNew ? "" : (await vscode.workspace.openTextDocument(uri)).getText();
+  const add = addEntry(current, choice.kind, id, relPathFor(choice.path, file));
+  if (!add.existed) {
+    if (choice.isNew) {
+      we.createFile(uri, { ignoreIfExists: true });
+      we.insert(uri, new vscode.Position(0, 0), add.text);
+    } else {
+      we.replace(uri, wholeDocument(await vscode.workspace.openTextDocument(uri)), add.text);
+    }
+  }
+  return { uri, position: new vscode.Position(add.line, add.column) };
 }
 
-/** Inserts a point anchor at the cursor, or a span around the selected lines, and checks it with dc lint. */
-async function insertAnchor(svc: Service, out: vscode.OutputChannel): Promise<void> {
-  const ed = vscode.window.activeTextEditor;
-  if (!ed || !svc.supports(ed.document)) return void vscode.window.showInformationMessage("No source file is active.");
+/** Saves a sidecar edited through a WorkspaceEdit (dc reads sidecars from disk) and puts the cursor at `position`. */
+async function revealSidecar(uri: vscode.Uri, position: vscode.Position): Promise<void> {
+  const doc = await vscode.workspace.openTextDocument(uri);
+  await doc.save();
+  await vscode.window.showTextDocument(doc, { selection: new vscode.Range(position, position) });
+}
+
+async function addStub(svc: Service, doc: vscode.TextDocument, id: string): Promise<void> {
+  const we = new vscode.WorkspaceEdit();
+  const { uri, position } = await planStub(svc, doc, id, we);
+  await vscode.workspace.applyEdit(we);
+  await revealSidecar(uri, position);
+}
+
+/**
+ * Lints `newText` in place of the buffer and says what is wrong: a problem the new text would add that the buffer does not
+ * have, or that dc cannot check the file at all. Undefined means the edit is safe. Errors the file already had do not block.
+ */
+async function checkEdit(svc: Service, doc: vscode.TextDocument, newText: string, verb: string): Promise<string | undefined> {
+  const here = path.resolve(doc.uri.fsPath);
+  const errorsOf = (r: dc.LintResult) =>
+    r.diagnostics.filter((d) => d.severity === "error" && path.resolve(svc.cwdFor(doc), d.file) === here);
+  const current = await dc.lintBuffer(svc.options(doc), svc.cwdFor(doc), doc.uri.fsPath, doc.getText());
+  // Without its delegate dc cannot check the file at all, so the edit could not be verified.
+  const missing = current.missingDelegates[0];
+  if (missing) {
+    svc.onMissingDelegate(missing);
+    return `${verb}: dc cannot check this file until ${missing.name} is installed (run "Director's Comments: Download Missing Language Delegate").`;
+  }
+  const before = errorsOf(current);
+  const after = errorsOf(await dc.lintBuffer(svc.options(doc), svc.cwdFor(doc), doc.uri.fsPath, newText));
+  const bad = after.find((d) => !before.some((b) => b.code === d.code && b.message === d.message));
+  return bad ? `${verb}: dc lint would report "${bad.message}" (line ${bad.line}).` : undefined;
+}
+
+/**
+ * Creates a comment: a point anchor at the cursor, or a span around the selected lines, plus an empty entry in the
+ * nearest sidecar, which opens for typing. The anchor is checked with dc lint before the editor is touched.
+ */
+async function createComment(svc: Service, out: vscode.OutputChannel): Promise<void> {
+  const ed = sourceEditor(svc);
+  if (!ed) return;
   const doc = ed.document;
   const delims = delimitersFor(doc.languageId);
-  if (!delims) return void vscode.window.showWarningMessage(`No comment syntax known for ${doc.languageId}; cannot insert an anchor.`);
-  const suggested = generateId();
+  if (!delims) return void vscode.window.showWarningMessage(`No comment syntax known for ${doc.languageId}; cannot create a comment.`);
   const id = await vscode.window.showInputBox({
-    prompt: "Anchor id (letters, digits, _ and -)",
-    value: suggested,
+    prompt: "Comment id (letters, digits, _ and -)",
+    value: generateId(),
     validateInput: (v) => (ID_PATTERN.test(v) ? undefined : "Use only letters, digits, _ and -"),
   });
   if (!id) return;
   const sel = ed.selection;
-  const lines = doc.getText().split(/\r?\n/);
   const plan = planInsertion(
-    lines,
+    doc.getText().split(/\r?\n/),
     { startLine: sel.start.line, endLine: sel.end.line, empty: sel.isEmpty, endsAtLineStart: !sel.isEmpty && sel.end.character === 0 },
     delims,
     id,
   );
-  // Check the result before touching the editor: a bad anchor should never land in the file.
   try {
-    const here = path.resolve(doc.uri.fsPath);
-    const errorsOf = (r: dc.LintResult) =>
-      r.diagnostics.filter((d) => d.severity === "error" && path.resolve(svc.cwdFor(doc), d.file) === here);
-    const current = await dc.lintBuffer(svc.options(doc), svc.cwdFor(doc), doc.uri.fsPath, doc.getText());
-    // Without its delegate dc cannot check the file at all, so the anchor could not be verified.
-    const missing = current.missingDelegates[0];
-    if (missing) {
-      svc.onMissingDelegate(missing);
-      return void vscode.window.showErrorMessage(`Not inserted: dc cannot check this file until ${missing.name} is installed (run "Director's Comments: Download Missing Language Delegate").`);
-    }
-    // Errors the file already had do not block the insertion; only ones the new anchor would add.
-    const before = errorsOf(current);
-    const after = errorsOf(await dc.lintBuffer(svc.options(doc), svc.cwdFor(doc), doc.uri.fsPath, applyInsertions(doc.getText(), plan)));
-    const bad = after.find((d) => !before.some((b) => b.code === d.code && b.message === d.message));
-    if (bad) return void vscode.window.showErrorMessage(`Not inserted: dc lint would report "${bad.message}" (line ${bad.line}).`);
-  } catch (e) {
-    report(out, e);
-    return;
-  }
-  const eol = doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
-  await ed.edit((b) => {
+    const problem = await checkEdit(svc, doc, applyInsertions(doc.getText(), plan), "Not created");
+    if (problem) return void vscode.window.showErrorMessage(problem);
+    const eol = doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+    const we = new vscode.WorkspaceEdit();
     for (const ins of plan) {
       if (ins.beforeLine >= doc.lineCount) {
         // Appending after the last line, which has no line break of its own: start a new line first.
-        b.insert(doc.lineAt(doc.lineCount - 1).range.end, eol + ins.text);
+        we.insert(doc.uri, doc.lineAt(doc.lineCount - 1).range.end, eol + ins.text);
       } else {
-        b.insert(new vscode.Position(ins.beforeLine, 0), ins.text + eol);
+        we.insert(doc.uri, new vscode.Position(ins.beforeLine, 0), ins.text + eol);
       }
     }
-  });
-  const sidecar = `.${path.basename(doc.uri.fsPath)}.dc.yaml`;
-  void vscode.window.showInformationMessage(`Inserted anchor ${id}. Add its comment to ${sidecar}.`);
+    const { uri, position } = await planStub(svc, doc, id, we);
+    if (!(await vscode.workspace.applyEdit(we))) return void vscode.window.showErrorMessage("Not created: VS Code refused the edit.");
+    await revealSidecar(uri, position);
+  } catch (e) {
+    report(out, e);
+  }
+}
+
+/** Deletes a comment covering the cursor: all its anchors in the source and its entry in the sidecar that holds it. */
+async function deleteComment(svc: Service, out: vscode.OutputChannel): Promise<void> {
+  const ed = sourceEditor(svc);
+  if (!ed) return;
+  const doc = ed.document;
+  try {
+    const pick = await pickComment(svc, ed, "Delete which comment?");
+    if (!pick) return;
+    const lines = doc.getText().split(/\r?\n/);
+    const plan = planRemoval(lines, pick.id, delimitersFor(doc.languageId));
+    if (plan.edits.length === 0 || plan.unrecognized.length > 0) {
+      const where = plan.unrecognized.length > 0 ? ` (line ${plan.unrecognized.join(", ")})` : "";
+      return void vscode.window.showErrorMessage(`Not deleted: cannot remove the anchors of ${pick.id} safely${where}. Remove them by hand.`);
+    }
+    const detail = pick.source ? `This removes its anchors and its entry in ${pick.source}.` : "This removes its anchors; it has no sidecar entry.";
+    const answer = await vscode.window.showWarningMessage(`Delete comment ${pick.id}?`, { modal: true, detail }, "Delete");
+    if (!answer) return;
+    const problem = await checkEdit(svc, doc, applyRemovals(doc.getText(), plan.edits), "Not deleted");
+    if (problem) return void vscode.window.showErrorMessage(problem);
+
+    const we = new vscode.WorkspaceEdit();
+    for (const e of plan.edits) {
+      if (e.text !== null) {
+        we.replace(doc.uri, doc.lineAt(e.line).range, e.text);
+      } else if (e.line + 1 < doc.lineCount) {
+        we.delete(doc.uri, new vscode.Range(e.line, 0, e.line + 1, 0));
+      } else {
+        // The last line has no line break after it: take the one before it.
+        const from = e.line > 0 ? doc.lineAt(e.line - 1).range.end : new vscode.Position(0, 0);
+        we.delete(doc.uri, new vscode.Range(from, doc.lineAt(e.line).range.end));
+      }
+    }
+    let sidecarUri: vscode.Uri | undefined;
+    let leftover: string | undefined;
+    if (pick.source) {
+      const sidecar = path.resolve(svc.cwdFor(doc), pick.source);
+      sidecarUri = vscode.Uri.file(sidecar);
+      const sdoc = await vscode.workspace.openTextDocument(sidecarUri);
+      const kind = isDirSidecar(sidecar) ? "dir" : "file";
+      const res = removeEntry(sdoc.getText(), kind, pick.id, relPathFor(sidecar, doc.uri.fsPath));
+      if (res.removed) {
+        we.replace(sidecarUri, wholeDocument(sdoc), res.text);
+      } else {
+        sidecarUri = undefined;
+        leftover = pick.source;
+      }
+    }
+    if (!(await vscode.workspace.applyEdit(we))) return void vscode.window.showErrorMessage("Not deleted: VS Code refused the edit.");
+    // dc reads sidecars from disk, so the sidecar is saved; the source stays a normal unsaved edit.
+    if (sidecarUri) await (await vscode.workspace.openTextDocument(sidecarUri)).save();
+    if (leftover) void vscode.window.showWarningMessage(`Deleted the anchors of ${pick.id}, but could not find its entry in ${leftover}; remove it by hand.`);
+    else void vscode.window.showInformationMessage(`Deleted comment ${pick.id}.`);
+  } catch (e) {
+    report(out, e);
+  }
 }

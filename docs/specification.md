@@ -538,7 +538,9 @@ VS Code is the only supported editor. The extension:
   annotated code;
 - shows syntax errors, such as a `<dc x>` with no matching `</dc x>`;
 - jumps from the cursor to the associated comment or comments;
-- inserts a new anchor at the cursor, or around the selected text;
+- creates a comment: a point anchor at the cursor, or a span around the selected lines, plus an empty entry in the
+  nearest existing sidecar (in resolution order), or in a new per-file sidecar when there is none;
+- edits a comment, by opening its sidecar at the entry, and deletes one, by removing its anchors and its sidecar entry;
 - says when a missing language delegate stops a file's comments from being read, and downloads it from the GitHub release that matches its `dc` when asked (a panel link or
   a command), installing it only if its sha256 matches the release's checksums.
 

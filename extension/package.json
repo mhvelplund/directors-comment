@@ -25,11 +25,29 @@
       ]
     },
     "commands": [
-      { "command": "dc.goToComment", "title": "Director's Comments: Go to Comment" },
-      { "command": "dc.insertAnchor", "title": "Director's Comments: Insert Anchor" },
+      { "command": "dc.editComment", "title": "Director's Comments: Edit Comment" },
+      { "command": "dc.createComment", "title": "Director's Comments: Create Comment" },
+      { "command": "dc.deleteComment", "title": "Director's Comments: Delete Comment" },
+      { "command": "dc.goToComment", "title": "Director's Comments: Go to Comment (same as Edit Comment)" },
+      { "command": "dc.insertAnchor", "title": "Director's Comments: Insert Anchor (same as Create Comment)" },
       { "command": "dc.installDelegate", "title": "Director's Comments: Download Missing Language Delegate" },
       { "command": "dc.installSkill", "title": "Director's Comments: Install Agent Skill" }
     ],
+    "submenus": [{ "id": "dc.commentsMenu", "label": "Comments" }],
+    "menus": {
+      "commandPalette": [
+        { "command": "dc.goToComment", "when": "false" },
+        { "command": "dc.insertAnchor", "when": "false" }
+      ],
+      "editor/context": [
+        { "submenu": "dc.commentsMenu", "group": "navigation@100", "when": "editorTextFocus && resourceScheme == file && !dc.isSidecar" }
+      ],
+      "dc.commentsMenu": [
+        { "command": "dc.editComment", "group": "1_edit@1", "when": "dc.onComment" },
+        { "command": "dc.createComment", "group": "1_edit@2" },
+        { "command": "dc.deleteComment", "group": "2_delete@1", "when": "dc.onComment" }
+      ]
+    },
     "configuration": {
       "title": "Director's Comments",
       "properties": {
