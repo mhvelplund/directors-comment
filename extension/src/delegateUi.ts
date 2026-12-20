@@ -3,67 +3,40 @@
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
 import type { DelegateInfo } from "./dc.ts";
-import { download, isDevVersion, manualInstall, problemWith, PromptState, storageDir } from "./delegates.ts";
+import { download, isDevVersion, manualInstall, problemWith, storageDir } from "./delegates.ts";
 
-/** globalState key: languages the user said "Don't ask again" for. */
-export const NEVER_KEY = "dc.delegates.never";
-
-export interface OfferContext {
+export interface InstallContext {
   context: vscode.ExtensionContext;
-  prompts: PromptState;
   out: vscode.OutputChannel;
   /** After an install: drop cached answers, relint and refresh the panel. */
   installed: () => void;
 }
 
-export function promptState(context: vscode.ExtensionContext): PromptState {
-  return new PromptState(
-    () => context.globalState.get<string[]>(NEVER_KEY, []),
-    (v) => void context.globalState.update(NEVER_KEY, v),
-  );
-}
+const installing = new Set<string>();
 
-/** Asks once per language and session (lint and show both report the same delegate); never two prompts at once. */
-export async function offer(info: DelegateInfo, ctx: OfferContext): Promise<void> {
-  const language = info.language;
-  if (!ctx.prompts.claim(language)) return;
-  try {
-    const dev = isDevVersion(info.version);
-    const problem = problemWith(info);
-    if (problem && !dev) {
-      ctx.out.appendLine(`Not offering to download ${info.name}: ${problem}`);
-      ctx.prompts.declined(language);
-      return;
-    }
-    const notNow = "Not now";
-    const never = "Don't ask again";
-    if (dev) {
-      const pick = await vscode.window.showInformationMessage(
-        `Comments in ${language} files need ${info.name}. This dc is a development build with no release to download ` +
-          `from: build ${info.name} and put it in a directory on DC_DELEGATE_DIR or PATH.`,
-        notNow,
-        never,
-      );
-      if (pick === never) ctx.prompts.never(language);
-      else ctx.prompts.declined(language);
-      return;
-    }
-    const get = "Download";
-    const pick = await vscode.window.showInformationMessage(
-      `Comments in ${language} files need ${info.name}. Download it from release v${info.version}?`,
-      get,
-      notNow,
-      never,
+/**
+ * The user asked for the download (panel link or command). Nothing offers it unasked: the panel says why a file's
+ * comments are not read and links here.
+ */
+export async function installNow(info: DelegateInfo, ctx: InstallContext): Promise<void> {
+  const problem = problemWith(info);
+  if (isDevVersion(info.version) || problem) {
+    void vscode.window.showInformationMessage(
+      problem ? `Not downloading ${info.name}: ${problem}` : `This dc is a development build with no release to download ${info.name} from: build it and put it on DC_DELEGATE_DIR or PATH.`,
     );
-    if (pick === get) await install(info, ctx);
-    else if (pick === never) ctx.prompts.never(language);
-    else ctx.prompts.declined(language); // "Not now", or the notification was dismissed
+    return;
+  }
+  const key = `${info.name}@${info.version}`;
+  if (installing.has(key)) return void vscode.window.showInformationMessage(`${info.name} is already downloading.`);
+  installing.add(key);
+  try {
+    await install(info, ctx);
   } finally {
-    ctx.prompts.release(language);
+    installing.delete(key);
   }
 }
 
-async function install(info: DelegateInfo, ctx: OfferContext): Promise<void> {
+async function install(info: DelegateInfo, ctx: InstallContext): Promise<void> {
   const dir = storageDir(ctx.context.globalStorageUri.fsPath, info.version);
   try {
     const file = await vscode.window.withProgress(
@@ -75,8 +48,7 @@ async function install(info: DelegateInfo, ctx: OfferContext): Promise<void> {
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     ctx.out.appendLine(`Could not download ${info.name}: ${reason}`);
-    // A failed download is not retried by itself in this session; the manual command always works.
-    ctx.prompts.declined(info.language);
+    // The manual command always works.
     void vscode.window.showErrorMessage(`Could not download ${info.name}: ${reason}. To install it by hand, run: ${manualInstall(info)}`);
   }
 }

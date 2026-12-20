@@ -539,8 +539,8 @@ VS Code is the only supported editor. The extension:
 - shows syntax errors, such as a `<dc x>` with no matching `</dc x>`;
 - jumps from the cursor to the associated comment or comments;
 - inserts a new anchor at the cursor, or around the selected text;
-- offers to download a missing language delegate from the GitHub release that matches its `dc`, and installs it only
-  if its sha256 matches the release's checksums.
+- says when a missing language delegate stops a file's comments from being read, and downloads it from the GitHub release that matches its `dc` when asked (a panel link or
+  a command), installing it only if its sha256 matches the release's checksums.
 
 It should use the same core logic as the CLI so that both agree on the rules.
 

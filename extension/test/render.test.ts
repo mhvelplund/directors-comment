@@ -27,3 +27,10 @@ test("hover is null without comments, else lists every comment", () => {
   assert.match(h, /\*\*a\*\* \(span, lines 1\u20135\)/);
   assert.match(h, /\*\*b\*\* \(point, line 3\)/);
 });
+
+test("panel offers the download link for a missing delegate", () => {
+  const info = { name: "dc-rust", language: "rust", version: "1.0.0", asset: "a", url: "u" };
+  const html = renderPanel({ ...base, comments: [], warnings: ["not read"], downloadableDelegate: info });
+  assert.match(html, /<a href="command:dc\.installDelegate\?%5B%22dc-rust%22%5D">Download dc-rust<\/a>/);
+  assert.doesNotMatch(renderPanel({ ...base, comments: [] }), /command:/);
+});

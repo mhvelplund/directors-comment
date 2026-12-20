@@ -110,12 +110,8 @@ export function manualInstall(info: DelegateInfo, platform: NodeJS.Platform = pr
     : `curl -fsSL ${INSTALL_BASE}/install.sh | sh -s -- v${info.version} ${info.language}`;
 }
 
-/**
- * What to show once the user will not be asked (declined this session, or "Don't ask again"), so a file whose comments
- * are not read does not look like a file without comments; undefined while a download may still be offered.
- */
-export function missingDelegateNotice(info: DelegateInfo, offering: boolean, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (offering) return undefined;
+/** Why a file's comments are not read, so it does not look like a file without comments. */
+export function missingDelegateNotice(info: DelegateInfo, platform: NodeJS.Platform = process.platform): string {
   const dev = isDevVersion(info.version);
   // The fields come from a subprocess: only checked ones are echoed, and only checked ones end up in a command.
   if (problemWith(info) && !(dev && /^[a-z0-9][a-z0-9_]*$/.test(info.language) && info.name === `dc-${info.language}`)) {
@@ -174,51 +170,4 @@ export async function download(
     throw new DcError("failed", `cannot install ${target}: ${e instanceof Error ? e.message : String(e)}`);
   }
   return target;
-}
-
-/**
- * Whether to offer a download for a language: not when declined this session, never-listed (persisted through the
- * callbacks) or while a prompt or download for it is already under way.
- */
-export class PromptState {
-  private readonly getNever: () => string[];
-  private readonly setNever: (v: string[]) => void;
-  private readonly declinedNow = new Set<string>();
-  private readonly busy = new Set<string>();
-
-  constructor(getNever: () => string[], setNever: (v: string[]) => void) {
-    this.getNever = getNever;
-    this.setNever = setNever;
-  }
-
-  shouldOffer(language: string): boolean {
-    return !this.declinedNow.has(language) && !this.neverList().includes(language);
-  }
-
-  /** Not again this session. */
-  declined(language: string): void {
-    this.declinedNow.add(language);
-  }
-
-  /** Not again, ever (until the stored list is cleared). */
-  never(language: string): void {
-    const list = this.neverList();
-    if (!list.includes(language)) this.setNever([...list, language]);
-  }
-
-  neverList(): string[] {
-    const v = this.getNever();
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  }
-
-  /** True, and marks the language busy, when the caller may prompt now. Pair with release(). */
-  claim(language: string): boolean {
-    if (this.busy.has(language) || !this.shouldOffer(language)) return false;
-    this.busy.add(language);
-    return true;
-  }
-
-  release(language: string): void {
-    this.busy.delete(language);
-  }
 }

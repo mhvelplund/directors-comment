@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 import { registerCommands } from "./commands.ts";
-import { offer, promptState } from "./delegateUi.ts";
-import { missingDelegateNotice } from "./delegates.ts";
+import { installNow } from "./delegateUi.ts";
 import { registerDiagnostics } from "./diagnostics.ts";
 import { registerHover } from "./hover.ts";
 import { PanelProvider } from "./panel.ts";
@@ -24,18 +23,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
     panel.refresh();
     diagnostics.relintAll();
   };
-  const prompts = promptState(ctx);
   svc.onMissingDelegate = (info) => {
+    svc.missing.set(info.name, info);
     // A dc of another release (dc.path) looks in its own version's directory, which may already hold the delegate.
-    if (svc.delegateDirs.learn(info.version)) return refreshAll();
-    // Declining (or a failed download) turns the quiet wait into a visible notice, so relint once when this offer did
-    // that. Only then: a refresh reports the missing delegate again, and must not come back here to refresh again.
-    const wasOffering = prompts.shouldOffer(info.language);
-    void offer(info, { context: ctx, prompts, out, installed: refreshAll }).then(() => {
-      if (wasOffering && !prompts.shouldOffer(info.language)) refreshAll();
-    });
+    if (svc.delegateDirs.learn(info.version)) refreshAll();
   };
-  svc.delegateNotice = (info) => missingDelegateNotice(info, prompts.shouldOffer(info.language));
 
   // Sidecars are read from disk by dc, so a change to one invalidates cached answers for every open file.
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.dc.yaml");
@@ -50,6 +42,29 @@ export function activate(ctx: vscode.ExtensionContext): void {
     diagnostics,
     registerHover(svc, out),
     registerCommands(svc, out),
+    // The panel link passes the delegate's name; from the command palette, pick one when several are missing.
+    vscode.commands.registerCommand("dc.installDelegate", async (name?: unknown) => {
+      let info = typeof name === "string" ? svc.missing.get(name) : undefined;
+      if (!info) {
+        const all = [...svc.missing.values()];
+        if (all.length === 0) return void vscode.window.showInformationMessage("No language delegate is missing.");
+        info = all[0];
+        if (all.length > 1) {
+          const pick = await vscode.window.showQuickPick(all.map((i) => ({ label: i.name, i })), { placeHolder: "Download which delegate?" });
+          if (!pick) return;
+          info = pick.i;
+        }
+      }
+      const done = info;
+      return installNow(done, {
+        context: ctx,
+        out,
+        installed: () => {
+          svc.missing.delete(done.name);
+          refreshAll();
+        },
+      });
+    }),
     vscode.commands.registerCommand("dc.installSkill", () => installWithProgress(out)),
     vscode.window.registerWebviewViewProvider("dc.panel", panel),
     vscode.window.onDidChangeTextEditorSelection(() => panel.refresh()),

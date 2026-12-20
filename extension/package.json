@@ -27,6 +27,7 @@
     "commands": [
       { "command": "dc.goToComment", "title": "Director's Comments: Go to Comment" },
       { "command": "dc.insertAnchor", "title": "Director's Comments: Insert Anchor" },
+      { "command": "dc.installDelegate", "title": "Director's Comments: Download Missing Language Delegate" },
       { "command": "dc.installSkill", "title": "Director's Comments: Install Agent Skill" }
     ],
     "configuration": {
