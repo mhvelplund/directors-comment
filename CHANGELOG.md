@@ -1,3 +1,9 @@
+## v1.0.2 (2026-12-20)
+
+### Fix
+
+- **extension**: style the download link as a button and remove older delegate versions after a download (#19)
+
 ## v1.0.1 (2026-12-20)
 
 ### Fix
