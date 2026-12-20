@@ -24,7 +24,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     diagnostics.relintAll();
   };
   svc.onMissingDelegate = (info) => {
-    svc.lastMissing = info;
+    svc.missing.set(info.name, info);
     // A dc of another release (dc.path) looks in its own version's directory, which may already hold the delegate.
     if (svc.delegateDirs.learn(info.version)) refreshAll();
   };
@@ -42,10 +42,28 @@ export function activate(ctx: vscode.ExtensionContext): void {
     diagnostics,
     registerHover(svc, out),
     registerCommands(svc, out),
-    vscode.commands.registerCommand("dc.installDelegate", () => {
-      const info = svc.lastMissing;
-      if (!info) return void vscode.window.showInformationMessage("No language delegate is missing.");
-      return installNow(info, { context: ctx, out, installed: refreshAll });
+    // The panel link passes the delegate's name; from the command palette, pick one when several are missing.
+    vscode.commands.registerCommand("dc.installDelegate", async (name?: unknown) => {
+      let info = typeof name === "string" ? svc.missing.get(name) : undefined;
+      if (!info) {
+        const all = [...svc.missing.values()];
+        if (all.length === 0) return void vscode.window.showInformationMessage("No language delegate is missing.");
+        info = all[0];
+        if (all.length > 1) {
+          const pick = await vscode.window.showQuickPick(all.map((i) => ({ label: i.name, i })), { placeHolder: "Download which delegate?" });
+          if (!pick) return;
+          info = pick.i;
+        }
+      }
+      const done = info;
+      return installNow(done, {
+        context: ctx,
+        out,
+        installed: () => {
+          svc.missing.delete(done.name);
+          refreshAll();
+        },
+      });
     }),
     vscode.commands.registerCommand("dc.installSkill", () => installWithProgress(out)),
     vscode.window.registerWebviewViewProvider("dc.panel", panel),

@@ -20,8 +20,8 @@ export class Service {
 
   private readonly extensionPath: string;
   readonly delegateDirs: DelegateDirs;
-  /** The latest delegate dc reported missing, for the download command. */
-  lastMissing: dc.DelegateInfo | undefined;
+  /** Delegates dc reported missing, by name, for the download command. An entry goes once it is installed. */
+  readonly missing = new Map<string, dc.DelegateInfo>();
 
   /** Called when dc reports a language delegate that is not installed; extension.ts sets it. */
   onMissingDelegate: (info: dc.DelegateInfo) => void = () => {};
@@ -71,6 +71,7 @@ export class Service {
         this.onMissingDelegate(e.info);
         const notice = missingDelegateNotice(e.info);
         // A development build has no release to download from; its notice says what to do instead.
+        this.missing.set(e.info.name, e.info);
         const downloadable = !isDevVersion(e.info.version) && !problemWith(e.info);
         return { ...empty, warnings: [notice], ...(downloadable ? { downloadableDelegate: e.info } : {}) };
       }

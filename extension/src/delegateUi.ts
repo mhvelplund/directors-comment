@@ -26,12 +26,13 @@ export async function installNow(info: DelegateInfo, ctx: InstallContext): Promi
     );
     return;
   }
-  if (installing.has(info.name)) return;
-  installing.add(info.name);
+  const key = `${info.name}@${info.version}`;
+  if (installing.has(key)) return void vscode.window.showInformationMessage(`${info.name} is already downloading.`);
+  installing.add(key);
   try {
     await install(info, ctx);
   } finally {
-    installing.delete(info.name);
+    installing.delete(key);
   }
 }
 
