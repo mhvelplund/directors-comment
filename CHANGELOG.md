@@ -1,3 +1,9 @@
+## v1.0.1 (2026-12-20)
+
+### Fix
+
+- **extension**: say when a language delegate is missing and offer a download button (#18)
+
 ## v1.0.0 (2026-12-19)
 
 ### BREAKING CHANGE

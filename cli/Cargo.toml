@@ -4,7 +4,7 @@ members = ["crates/*", "delegates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 
 [package]
 name = "dc"
