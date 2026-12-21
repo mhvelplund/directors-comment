@@ -143,6 +143,8 @@ export function applyRemovals(text: string, edits: LineEdit[]): string {
 
 export interface AnchorTag {
   id: string;
+  /** True for `</dc id>`; opening and point tags are false. */
+  closing: boolean;
   /** 0-based line and columns of the whole tag, `<dc id>`, `</dc id>` or `<dc id/>`. */
   line: number;
   start: number;
@@ -162,7 +164,7 @@ export function findAnchorTags(lines: string[], d: Delimiters | undefined): Anch
     re.lastIndex = 0;
     for (let m = re.exec(text); m; m = re.exec(text)) {
       const before = text.slice(0, m.index);
-      if (openers.some((o) => before.includes(o))) out.push({ id: m[1], line, start: m.index, end: m.index + m[0].length });
+      if (openers.some((o) => before.includes(o))) out.push({ id: m[1], closing: m[0].startsWith("</"), line, start: m.index, end: m.index + m[0].length });
     }
   });
   return out;

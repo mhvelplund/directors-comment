@@ -48,6 +48,7 @@
       { "command": "dc.goToComment", "category": "Director's Comments", "title": "Go to Comment (older command id)" },
       { "command": "dc.insertAnchor", "category": "Director's Comments", "title": "Insert Anchor (older command id)" },
       { "command": "dc.openAnchor", "category": "Director's Comments", "title": "Open Comment of an Anchor Link" },
+      { "command": "dc.openSource", "category": "Director's Comments", "title": "Open Source of a Sidecar Id" },
       { "command": "dc.openComment", "category": "Director's Comments", "title": "Open Comment by Id" },
       { "command": "dc.createCommentFromSelection", "category": "Director's Comments", "title": "Create Comment from Selection" },
       { "command": "dc.createCommentHere", "category": "Director's Comments", "title": "Create Comment on This Line" },
@@ -61,6 +62,7 @@
         { "command": "dc.insertAnchor", "when": "false" },
         { "command": "dc.openComment", "when": "false" },
         { "command": "dc.openAnchor", "when": "false" },
+        { "command": "dc.openSource", "when": "false" },
         { "command": "dc.createCommentFromSelection", "when": "false" },
         { "command": "dc.createCommentHere", "when": "false" }
       ],

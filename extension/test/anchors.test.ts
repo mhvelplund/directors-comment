@@ -88,5 +88,6 @@ test("findAnchorTags finds tags in comments only", () => {
     [["abc", 0, 3, 11], ["p-1", 3, 16, 25], ["abc", 4, 5, 14]],
   );
   assert.deepEqual(findAnchorTags(["<!-- <dc x> -->", "<dc y>"], delimitersFor("html")).map((t) => t.id), ["x"]);
+  assert.deepEqual(findAnchorTags(lines, delimitersFor("rust")).map((t) => t.closing), [false, false, true]);
   assert.deepEqual(findAnchorTags(lines, undefined), []);
 });

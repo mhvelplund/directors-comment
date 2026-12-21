@@ -23,6 +23,9 @@ pointed to by tiny `<dc id>` anchors in source comments.
   `|` and `>` block scalars as Markdown by its Markdown grammar. Because it is a separate language, the Red Hat YAML
   extension no longer validates or completes sidecars; `dc lint` still reports problems in them as diagnostics.
   To use the Red Hat YAML extension on a sidecar anyway, switch its language mode to YAML.
+- **Links in sidecars.** A file path key links to that file, and a comment id links to the start of the comment in
+  the code (its opening or point anchor). Ctrl+click (Cmd+click) either one. Together with the anchor links in the
+  source, this makes flipping between a comment and its code a click each way.
 - **Sidecar schemas** for `.dc.yaml` files, for the Red Hat YAML extension when a sidecar is in YAML language mode.
 
 The extension runs the `dc` CLI, which must be installed. Set `dc.path` if it is not on `PATH`. It needs a `dc` that supports

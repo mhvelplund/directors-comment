@@ -197,3 +197,64 @@ export function removeEntry(text: string, kind: SidecarKind, id: string, relPath
   }
   return { text: lines.join(eol), removed: true };
 }
+
+/** The source file a per-file sidecar `.<name>.dc.yaml` is for, as a path next to it; undefined for other names. */
+export function sourceOfFileSidecar(sidecar: string): string | undefined {
+  const base = path.basename(sidecar);
+  const m = /^\.(.+)\.dc\.yaml$/.exec(base);
+  return m ? path.join(path.dirname(sidecar), m[1]) : undefined;
+}
+
+export interface SidecarKey {
+  /** `file`: a file path key of a per-directory sidecar. `id`: a comment id. */
+  role: "file" | "id";
+  /** The key without quotes. */
+  text: string;
+  /** For an `id` in a per-directory sidecar, the file path key it sits under. */
+  file?: string;
+  /** 0-based line and columns of the key text, without its quotes. */
+  line: number;
+  start: number;
+  end: number;
+}
+
+const KEY_LINE = /^( *)(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^\s#:"'\-][^:#]*?)|(-[^\s:#][^:#]*?))\s*:(?:\s+(.*))?$/;
+
+/**
+ * The file-path and id keys of a sidecar's comments document, for making them links. Lines in the body of a `|` or `>`
+ * block scalar are never keys, however much they look like one.
+ */
+export function scanSidecarKeys(lines: string[], kind: SidecarKind): SidecarKey[] {
+  const out: SidecarKey[] = [];
+  let file: string | undefined;
+  let childIndent = -1;
+  let skipBelow = -1; // inside a block scalar whose key has this indent
+  for (let i = commentsStart(lines); i < lines.length; i++) {
+    const line = lines[i];
+    if (isBlank(line) || /^\s*#/.test(line)) continue;
+    const indent = indentOf(line);
+    if (skipBelow >= 0) {
+      if (indent > skipBelow) continue;
+      skipBelow = -1;
+    }
+    const m = KEY_LINE.exec(line);
+    if (!m) continue;
+    const quoted = m[2] !== undefined || m[3] !== undefined;
+    const text = m[2] ?? m[3] ?? m[4] ?? m[5];
+    const value = (m[6] ?? "").trim();
+    const start = indent + (quoted ? 1 : 0);
+    const key = { text, line: i, start, end: start + text.length };
+    if (/^[|>]/.test(value)) skipBelow = indent;
+    if (kind === "file") {
+      if (indent === 0) out.push({ role: "id", ...key });
+    } else if (indent === 0) {
+      file = text;
+      childIndent = -1;
+      out.push({ role: "file", ...key });
+    } else if (file !== undefined) {
+      if (childIndent < 0) childIndent = indent;
+      if (indent === childIndent) out.push({ role: "id", file, ...key });
+    }
+  }
+  return out;
+}
