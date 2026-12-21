@@ -5,7 +5,7 @@ import { applyInsertions, applyRemovals, delimitersFor, findAnchorTags, generate
 import * as dc from "./dc.ts";
 import { report, type Service } from "./service.ts";
 import { entryAt, isRootText, moveTarget, sidecarChain, type ChainLevel } from "./refactor.ts";
-import { addEntry, chooseSidecar, findKeyLine, hasEntry, isDirSidecar, putEntry, relPathFor, removeEntry, renameEntry, sourceOfFileSidecar, takeEntry } from "./sidecars.ts";
+import { addEntry, chooseSidecar, findKeyLine, hasEntry, isDirSidecar, putEntry, relPathFor, removeEntry, renameEntry, scanSidecarKeys, sourceOfFileSidecar, takeEntry } from "./sidecars.ts";
 
 export function registerCommands(svc: Service, out: vscode.OutputChannel): vscode.Disposable {
   const edit = () => editComment(svc, out);
@@ -374,43 +374,125 @@ async function renameComment(svc: Service, out: vscode.OutputChannel): Promise<v
     const newId = answer === "" ? generateId() : answer;
     if (newId === id) return;
 
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(source));
-    const lines = doc.getText().split(/\r?\n/);
-    if (findAnchorTags(lines, delimitersFor(doc.languageId)).some((t) => t.id === newId)) {
-      return void vscode.window.showErrorMessage(`Not renamed: ${newId} is already an anchor in ${path.basename(source)}.`);
-    }
-    // No sidecar of the file may know the new id either: it would answer for a different anchor.
-    const chain = chainFor(svc, source, doc.uri).filter((l) => existsSync(l.path));
-    const texts = new Map<string, string>();
-    for (const l of chain) texts.set(path.resolve(l.path), (await vscode.workspace.openTextDocument(vscode.Uri.file(l.path))).getText());
-    for (const l of chain) {
-      if (hasEntry(texts.get(path.resolve(l.path))!, l.kind, newId, relPathFor(l.path, source))) {
-        return void vscode.window.showErrorMessage(`Not renamed: ${path.basename(l.path)} already has an entry for ${newId}.`);
-      }
-    }
-    holder ??= chain.find((l) => hasEntry(texts.get(path.resolve(l.path))!, l.kind, id, relPathFor(l.path, source)))?.path;
-
-    const renamed = renameAnchors(lines, id, newId);
-    const problem = await checkEdit(svc, doc, renamed.join(doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n"), "Not renamed");
-    if (problem) return void vscode.window.showErrorMessage(problem);
-    const we = new vscode.WorkspaceEdit();
-    renamed.forEach((text, i) => {
-      if (text !== lines[i]) we.replace(doc.uri, doc.lineAt(i).range, text);
-    });
-    let sidecarUri: vscode.Uri | undefined;
-    if (holder) {
-      sidecarUri = vscode.Uri.file(holder);
-      const sdoc = await vscode.workspace.openTextDocument(sidecarUri);
-      const res = renameEntry(sdoc.getText(), isDirSidecar(holder) ? "dir" : "file", id, newId, relPathFor(holder, source));
-      if (res.renamed) we.replace(sidecarUri, wholeDocument(sdoc), res.text);
-      else sidecarUri = undefined;
-    }
-    if (!(await vscode.workspace.applyEdit(we))) return void vscode.window.showErrorMessage("Not renamed: VS Code refused the edit.");
-    if (sidecarUri) await (await vscode.workspace.openTextDocument(sidecarUri)).save();
+    const plan = await planRename(svc, source, id, newId, holder);
+    if (!(await vscode.workspace.applyEdit(plan.we))) return void vscode.window.showErrorMessage("Not renamed: VS Code refused the edit.");
+    if (plan.sidecar) await (await vscode.workspace.openTextDocument(plan.sidecar)).save();
     void vscode.window.showInformationMessage(
-      sidecarUri ? `Renamed ${id} to ${newId}.` : `Renamed the anchors of ${id} to ${newId}; no sidecar has an entry for it.`,
+      plan.sidecar ? `Renamed ${id} to ${newId}.` : `Renamed the anchors of ${id} to ${newId}; no sidecar has an entry for it.`,
     );
   } catch (e) {
-    report(out, e);
+    if (e instanceof RenameRefused) void vscode.window.showErrorMessage(e.message);
+    else report(out, e);
   }
+}
+
+/** A rename dc cannot do safely; the message says why and is shown to the user as it is. */
+class RenameRefused extends Error {}
+
+/**
+ * The edit that renames comment `id` of `source` to `newId`: its anchors in the source and its key in the sidecar `holder`
+ * (found in the file's chain when not given). Throws RenameRefused when the new id is taken or the result would not lint.
+ * `sidecar` is the one to save afterwards (dc reads sidecars from disk); undefined when no sidecar has an entry.
+ */
+async function planRename(svc: Service, source: string, id: string, newId: string, holder?: string): Promise<{ we: vscode.WorkspaceEdit; sidecar?: vscode.Uri }> {
+  if (!ID_PATTERN.test(newId)) throw new RenameRefused("Not renamed: use only letters, digits, _ and -.");
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(source));
+  const lines = doc.getText().split(/\r?\n/);
+  if (findAnchorTags(lines, delimitersFor(doc.languageId)).some((t) => t.id === newId)) {
+    throw new RenameRefused(`Not renamed: ${newId} is already an anchor in ${path.basename(source)}.`);
+  }
+  // No sidecar of the file may know the new id either: it would answer for a different anchor.
+  const chain = chainFor(svc, source, doc.uri).filter((l) => existsSync(l.path));
+  const texts = new Map<string, string>();
+  for (const l of chain) texts.set(path.resolve(l.path), (await vscode.workspace.openTextDocument(vscode.Uri.file(l.path))).getText());
+  for (const l of chain) {
+    if (hasEntry(texts.get(path.resolve(l.path))!, l.kind, newId, relPathFor(l.path, source))) {
+      throw new RenameRefused(`Not renamed: ${path.basename(l.path)} already has an entry for ${newId}.`);
+    }
+  }
+  holder ??= chain.find((l) => hasEntry(texts.get(path.resolve(l.path))!, l.kind, id, relPathFor(l.path, source)))?.path;
+
+  const renamed = renameAnchors(lines, id, newId);
+  const problem = await checkEdit(svc, doc, renamed.join(doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n"), "Not renamed");
+  if (problem) throw new RenameRefused(problem);
+  const we = new vscode.WorkspaceEdit();
+  renamed.forEach((text, i) => {
+    if (text !== lines[i]) we.replace(doc.uri, doc.lineAt(i).range, text);
+  });
+  let sidecar: vscode.Uri | undefined;
+  if (holder) {
+    sidecar = vscode.Uri.file(holder);
+    const sdoc = await vscode.workspace.openTextDocument(sidecar);
+    const res = renameEntry(sdoc.getText(), isDirSidecar(holder) ? "dir" : "file", id, newId, relPathFor(holder, source));
+    if (res.renamed) we.replace(sidecar, wholeDocument(sdoc), res.text);
+    else sidecar = undefined;
+  }
+  return { we, sidecar };
+}
+
+/**
+ * F2 (Rename Symbol) on an anchor tag in source, or on a comment id in a sidecar, renames the comment everywhere: anchors
+ * and sidecar key. VS Code applies the returned edit; the sidecar is saved once it shows the change, as dc reads the disk.
+ */
+export function registerRenameProvider(svc: Service, out: vscode.OutputChannel): vscode.Disposable {
+  const toSave = new Set<string>();
+  const refused = (e: unknown): never => {
+    if (e instanceof RenameRefused) throw new Error(e.message);
+    report(out, e);
+    throw new Error("Director's Comments could not rename; see the output channel.");
+  };
+  const provide = async (source: string, id: string, newName: string, holder?: string) => {
+    try {
+      const plan = await planRename(svc, source, id, newName, holder);
+      if (plan.sidecar) toSave.add(plan.sidecar.fsPath);
+      return plan.we;
+    } catch (e) {
+      return refused(e);
+    }
+  };
+  const sidecarSelector: vscode.DocumentSelector = [
+    { scheme: "file", pattern: "**/.dc.yaml" },
+    { scheme: "file", pattern: "**/.*.dc.yaml" },
+  ];
+  return vscode.Disposable.from(
+    vscode.languages.registerRenameProvider({ scheme: "file" }, {
+      prepareRename(doc, pos) {
+        if (!svc.supports(doc)) throw new Error("Not a source file.");
+        const tag = findAnchorTags(doc.getText().split(/\r?\n/), delimitersFor(doc.languageId)).find((t) => t.line === pos.line && pos.character >= t.start && pos.character <= t.end);
+        if (!tag) throw new Error("Put the cursor on a director's comment anchor to rename it.");
+        const from = doc.lineAt(tag.line).text.indexOf(tag.id, tag.start + 3);
+        return { range: new vscode.Range(tag.line, from, tag.line, from + tag.id.length), placeholder: tag.id };
+      },
+      provideRenameEdits(doc, pos, newName) {
+        const tag = findAnchorTags(doc.getText().split(/\r?\n/), delimitersFor(doc.languageId)).find((t) => t.line === pos.line && pos.character >= t.start && pos.character <= t.end);
+        if (!tag) throw new Error("Put the cursor on a director's comment anchor to rename it.");
+        return provide(doc.uri.fsPath, tag.id, newName);
+      },
+    }),
+    vscode.languages.registerRenameProvider(sidecarSelector, {
+      prepareRename(doc, pos) {
+        const here = sidecarKeyAt(doc, pos);
+        if (!here) throw new Error("Put the cursor on a comment id to rename it.");
+        return { range: new vscode.Range(here.key.line, here.key.start, here.key.line, here.key.end), placeholder: here.key.text };
+      },
+      provideRenameEdits(doc, pos, newName) {
+        const here = sidecarKeyAt(doc, pos);
+        if (!here) throw new Error("Put the cursor on a comment id to rename it.");
+        return provide(here.source, here.key.text, newName, doc.uri.fsPath);
+      },
+    }),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.contentChanges.length > 0 && toSave.delete(e.document.uri.fsPath)) void e.document.save();
+    }),
+  );
+}
+
+/** The comment id key at a position of a sidecar, with the source file it belongs to. */
+function sidecarKeyAt(doc: vscode.TextDocument, pos: vscode.Position) {
+  const sidecar = doc.uri.fsPath;
+  const kind = isDirSidecar(sidecar) ? "dir" : "file";
+  const key = scanSidecarKeys(doc.getText().split(/\r?\n/), kind).find((k) => k.role === "id" && k.line === pos.line && pos.character >= k.start && pos.character <= k.end);
+  if (!key) return undefined;
+  const source = kind === "file" ? sourceOfFileSidecar(sidecar) : key.file === undefined ? undefined : path.join(path.dirname(sidecar), key.file);
+  return source ? { key, source } : undefined;
 }

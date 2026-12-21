@@ -71,7 +71,7 @@ Right-click in a source file and open the **Director's Comments** submenu. It of
   edit, so one undo brings it back. When several comments cover the cursor, a list asks which one you mean.
 
 - **Rename** gives a comment a new id (blank makes a random one): the anchors in the source and the key in the sidecar change
-  together, and it refuses an id that is already taken. It works from the source (the comment at the cursor) and from a sidecar.
+  together, and it refuses an id that is already taken. It works from the source (the comment at the cursor) and from a sidecar. **F2** (Rename Symbol) on an anchor tag, or on an id in a sidecar, does the same.
 - **Move Up / Down** (in a sidecar, with the cursor in a comment) moves the comment one level along the sidecars that can hold
   it: the file's own sidecar, then each folder's `.dc.yaml` up to the root (`root: true`, the git root with `dc.gitRoot`, or
   the workspace folder). A missing sidecar is created.
