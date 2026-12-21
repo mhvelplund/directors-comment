@@ -1,123 +1,124 @@
-# directors-comment
-Keep rich code commentary out of your source: tiny anchors in comments point to markdown notes in a YAML sidecar that
-humans and AI agents can read on demand.
+# Director's Comments
 
-See [the specification](docs/specification.md) and the [milestones](docs/milestones.md).
+Keep rich explanation out of your source code. Tiny anchors in ordinary comments point to Markdown notes that live in a
+YAML sidecar next to the code, so the code stays short and the commentary can be as long as it needs to be. People read
+the notes in their editor, and AI agents ask for just the notes that apply to the lines they are touching.
 
-## Trying it out
-
-Everything is prebuilt on the [releases page](https://github.com/mhvelplund/directors-comment/releases/latest); you need
-no toolchain. Each release has:
-
-| Asset                                                                                      | For                                                                                     |
-|--------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| `directors-comment-<platform>-<version>.vsix`                                              | VS Code extension with `dc` bundled; platforms `linux-x64`, `darwin-arm64`, `win32-x64` |
-| `dc-x86_64-unknown-linux-musl`, `dc-aarch64-apple-darwin`, `dc-x86_64-pc-windows-msvc.exe` | the `dc` CLI alone                                                                      |
-| `dc-<language>-<target>[.exe]`, for example `dc-rust-x86_64-pc-windows-msvc.exe`           | a language delegate, which `dc` needs to read that language's comments                  |
-| `SHA256SUMS`                                                                               | checksums of the binaries                                                               |
-
-`dc` itself knows no programming language. It reads comments through one delegate per language, a small `dc-<language>`
-executable: `go`, `rust`, `typescript`, `javascript`, `python`, `c`, `cpp`, `shell` and `markdown` (see
-[Supported languages](docs/specification.md#supported-languages)). Delegates are released with `dc`, under the same
-version, and are installed separately.
-
-**VS Code:** download the VSIX for your platform, then install it with
-
-```sh
-code --install-extension directors-comment-<platform>-<version>.vsix
-```
-
-(or *Extensions: Install from VSIX...* in the command palette). The VSIX bundles `dc` but no delegates: the first time
-you open a file whose delegate is missing, the panel offers a link to download it from the matching release, checks it
-against `SHA256SUMS` and keeps it in its own storage. See [the extension's notes](extension/README.md).
-
-**CLI:** to fetch the right binary, verified against its checksum, into `~/.local/bin` (`DC_INSTALL_DIR` changes it):
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh
-# then the delegates you need, from the release that matches `dc --version`:
-curl -fsSL https://raw.githubusercontent.com/mhvelplund/directors-comment/main/scripts/install.sh | sh -s -- v<version> rust go
-```
-
-On Windows use [`scripts/install.ps1`](scripts/install.ps1), with `-Version v<version> -Delegate rust,go` for delegates.
-Both scripts take a dry run (`--dry-run` before the version, or `-DryRun`) that prints the assets and URLs without
-downloading. `dc` looks for `dc-<language>` (`.exe` on Windows) in the directories listed in `DC_DELEGATE_DIR`, then on
-`PATH`. A file whose delegate is missing is reported as such (`missing-delegate`, exit code 2), with the asset to
-download; it is never taken for a file without comments. (`dc lint` needs no delegate for a file that contains no `<dc`
-at all.) See [`docs/releasing.md`](docs/releasing.md) for releases,
-versioning and the macOS quarantine note.
-
-## Building from source
-
-All tools are pinned in [`mise.toml`](mise.toml), using [mise](https://mise.jdx.dev). On a fresh clone:
-
-```sh
-mise install        # Rust toolchain, Node and the other pinned tools
-mise run check      # formatting, clippy and all tests
-mise run build      # debug build of dc and every delegate in cli/target/debug
-```
-
-`cli/` is a Cargo workspace: `dc` at its root, the shared crates in `cli/crates/` and one delegate per language in
-`cli/delegates/`. To run a debug `dc` against the debug delegates, point `DC_DELEGATE_DIR` at them:
-`DC_DELEGATE_DIR=cli/target/debug dc lint cli/src`.
-
-Building the delegates' tree-sitter grammars needs a C compiler: MSVC build tools on Windows, Xcode command line tools
-on macOS, and `gcc` or `clang` on Linux.
-
-Sidecars have JSON Schemas in [`schema/`](schema), for editors with YAML schema support. The VS Code extension below
-registers them itself. To use them without it, with the YAML extension, add to your settings:
-
-```json
-"yaml.schemas": {
-  "schema/file-sidecar.schema.json": "**/.*.dc.yaml",
-  "schema/dir-sidecar.schema.json": "**/.dc.yaml"
+```go
+// <dc 0>
+func main() {
+	run(os.Args[1:])
 }
+// </dc 0>
 ```
 
-## VS Code extension
+```yaml
+# .main.go.dc.yaml, next to main.go
+"0": |
+  Entry point. Wires the CLI to `run`, which does the work.
 
-[`extension/`](extension) is a TypeScript extension that runs `dc` and shows its output: a side panel that follows the
-cursor, hovers, diagnostics (also for unsaved edits), *Go to Comment* and *Insert Anchor* commands, and the sidecar
-schemas. It uses the `dc` bundled in the release VSIX, or `dc` from the `dc.path` setting or `PATH`, and offers to
-download missing language delegates.
-
-To build and install it yourself, you need the pinned tools (`mise install`):
-
-```sh
-mise run ext:test       # builds dc first, then runs the extension tests against it
-mise run ext:package    # builds extension/directors-comment-<version>.vsix, without a bundled dc
-code --install-extension extension/directors-comment-<version>.vsix
+  Exit codes are decided in `run`, not here, so tests can call it.
 ```
 
-A VSIX built this way needs `dc` on `PATH` (`mise run build` puts it there) or in the `dc.path` setting, and the
-delegates in a directory on `DC_DELEGATE_DIR` or `PATH` (`mise run build` leaves them next to `dc` in
-`cli/target/debug`).
+## Install the VS Code extension
 
-## Agent skill
+1. Open the [latest release](https://github.com/mhvelplund/directors-comment/releases/latest) and download the VSIX for
+   your platform: `directors-comment-linux-x64-<version>.vsix`, `directors-comment-darwin-arm64-<version>.vsix` or
+   `directors-comment-win32-x64-<version>.vsix`.
+2. Install it, either from a terminal:
 
-[`skills/directors-comments/`](skills/directors-comments/SKILL.md) is an agent skill that teaches
-agents to read comments with `dc show`, keep anchors intact and update comments when they change code. Install it with
-[`npx skills`](https://github.com/vercel-labs/skills):
+   ```sh
+   code --install-extension directors-comment-<platform>-<version>.vsix
+   ```
 
-```sh
-npx skills add mhvelplund/directors-comment --skill directors-comments
-```
+   or in VS Code with **Extensions: Install from VSIX…** in the command palette (`Ctrl+Shift+P`).
+3. Reload the window. Open a file that has anchors, and the **Director's Comments** panel in the activity bar shows its
+   comments. The first time, VS Code may offer a button to download the language support for that file's language (see
+   [Language delegates](#language-delegates)).
 
-The VS Code extension offers to run this for you (`Director's Comments: Install Agent Skill`). For other agents see [its notes](skills/directors-comments/references/other-agents.md). Scripted scenarios for it are in
-[`docs/skill-scenarios/`](docs/skill-scenarios).
+The extension bundles the `dc` command-line tool, so there is nothing else to install. It will also be published to the
+VS Code Marketplace.
 
-## Using `dc`
+<!-- features:start (this section is copied into extension/README.md, the Marketplace page, by extension/build.mjs; edit it here) -->
+## Features
 
-```sh
-dc show src/main.go:13     # JSON: every comment covering that line
-dc lint                    # check anchors and sidecars below the current directory
-dc lint --format json src  # machine-readable findings
-dc show f.go:3 --stdin < f.go                       # read the text from stdin, for unsaved editor buffers
-dc lint --stdin-filename f.go < f.go                # likewise: check stdin as f.go
-dc show include/x.h:4 --lang c                      # read this file with dc-c (.h goes to dc-cpp by default)
-```
+### See the comments while you read code
 
-Exit codes: `0` success, `1` `dc lint` found errors, `2` usage error or a file that could not be checked (unreadable,
-or its delegate is missing or failed). A `.dc-languages.yaml` in a project directory maps more endings to languages and
-chooses between languages that share one; see
-[the specification](docs/specification.md#choosing-the-language-and-the-delegates).
+- **Side panel.** The **Director's Comments** view in the activity bar follows your cursor and shows every comment that
+  covers the current line, rendered as Markdown (raw HTML in a comment is shown as text, never run). Under each comment
+  a button with the sidecar's name opens that sidecar at the comment.
+- **Hover.** Hover over annotated code to see the comments covering it.
+- **Problems.** Broken anchors, anchors without a comment, comments without an anchor and malformed sidecars appear in the
+  Problems view, also for edits you have not saved yet.
+
+### Write and manage comments
+
+Right-click in a source file and open the **Director's Comments** submenu. It offers what makes sense where you clicked:
+
+| Where you right-click                       | You get                                                         |
+|---------------------------------------------|-----------------------------------------------------------------|
+| In code covered by a comment                | **Go to Comment** and **Delete Comment**                        |
+| With text selected                          | **Create Comment from Selection**                               |
+| With no selection                           | **Create Comment on This Line**                                 |
+
+- **Create** adds the anchors for you: one anchor on the line, or an opening and closing anchor around the selected lines.
+  It then adds an empty entry for it to the nearest sidecar (the file's own `.<file>.dc.yaml`, else the folder's
+  `.dc.yaml`; a new `.<file>.dc.yaml` if there is none) and opens it so you can start typing. The result is checked with
+  `dc lint` before anything is changed.
+- **Go to Comment** opens the sidecar at that comment. If the anchor has no entry yet, it offers to create one.
+- **Delete** removes the anchors and the sidecar entry, after asking. The sidecar is saved; the source file stays an unsaved
+  edit, so one undo brings it back. When several comments cover the cursor, a list asks which one you mean.
+
+The same three commands are in the command palette under *Director's Comments:* (`dc.editComment`, `dc.createComment`,
+`dc.deleteComment`), if you want to bind keys to them.
+
+### Jump between comments and code
+
+- **Ctrl+click** (Cmd+click on Mac) an anchor tag, such as `<dc 0>` in a source comment, to open its comment in the sidecar.
+- In a sidecar, Ctrl+click a **file path** to open that file, or a **comment id** to jump to where the comment starts in
+  the code. Together with the previous point, that is one click in each direction.
+- The **Outline** view, breadcrumbs and **Go to Symbol in Editor** (`Ctrl+Shift+O`) list a sidecar's files and comment ids,
+  each with the first line of its comment.
+- Each jump opens a normal tab, so Go Back (the back button on your mouse, or `Alt+Left` on Windows and Linux) returns to where you were.
+
+### Edit sidecars comfortably
+
+Sidecar files (`.dc.yaml` and `.<file>.dc.yaml`) get their own language, *Director's Comments Sidecar*. The keys are
+highlighted as YAML and the comment text, the indented body of each `|` or `>` block, as Markdown. Because it is a separate
+language, the Red Hat YAML extension no longer validates or completes sidecars; `dc lint` still reports problems in
+them. To use the Red Hat extension on a sidecar anyway, set that file's language mode to YAML. JSON Schemas for both
+sidecar layouts are included for it.
+
+### Language delegates
+
+`dc` reads comments through one small program per language, called a delegate: Go, Rust, TypeScript, JavaScript,
+Python, C, C++, shell and Markdown. The extension does not bundle them. When you open a file whose delegate is missing,
+the panel says so and shows a **Download** button (the command *Director's Comments: Download Missing Language
+Delegate* does the same). It downloads the delegate from the matching GitHub release, checks it against the release's
+checksums and keeps it in the extension's own storage; nothing is downloaded without your click. Comments then appear
+without a restart. For `.h` headers, which both C and C++ use, the `dc.headerLanguage` setting chooses.
+
+### For AI agents
+
+The extension can install an [agent skill](https://github.com/mhvelplund/directors-comment/tree/main/skills/directors-comments)
+that teaches coding agents to read comments with `dc show`, keep anchors intact and update comments when they change code.
+It offers when the extension starts, or run *Director's Comments: Install Agent Skill*.
+
+### Settings
+
+| Setting                   | Default | What it does                                                                                   |
+|---------------------------|---------|------------------------------------------------------------------------------------------------|
+| `dc.path`                 | `dc`    | The `dc` executable. The default uses the one bundled with the extension, else `PATH`.        |
+| `dc.panel.enabled`        | `true`  | Show the side panel.                                                                           |
+| `dc.debounceMs`           | `250`   | Delay after an edit or cursor move before `dc` runs.                                           |
+| `dc.gitRoot`              | `false` | Treat a folder containing `.git` as the end of the sidecar search.                             |
+| `dc.headerLanguage`       | `cpp`   | The language of `.h` files: `cpp` or `c`.                                                      |
+| `dc.skill.promptOnStartup`| `true`  | Offer to install the agent skill when the extension starts.                                   |
+<!-- features:end -->
+
+## More
+
+- [The command-line tool `dc`](docs/cli.md): install it on its own, use it in scripts and CI, and the language delegates.
+- [The specification](docs/specification.md): the exact anchor and sidecar format.
+- [Development](docs/development.md): building from source, tests, the repository layout.
+- [Releasing](docs/releasing.md) and the [milestones](docs/milestones.md).
