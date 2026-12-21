@@ -24,6 +24,23 @@
         { "type": "webview", "id": "dc.panel", "name": "Comments", "when": "config.dc.panel.enabled" }
       ]
     },
+    "languages": [
+      {
+        "id": "dc-yaml",
+        "aliases": ["Director's Comments Sidecar", "dc-yaml"],
+        "filenames": [".dc.yaml"],
+        "filenamePatterns": ["**/.*.dc.yaml"],
+        "configuration": "./dc-yaml.language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dc-yaml",
+        "scopeName": "source.yaml.dc",
+        "path": "./syntaxes/dc-yaml.tmLanguage.json",
+        "embeddedLanguages": { "meta.embedded.block.markdown": "markdown" }
+      }
+    ],
     "commands": [
       { "command": "dc.editComment", "category": "Director's Comments", "title": "Go to Comment" },
       { "command": "dc.createComment", "category": "Director's Comments", "title": "Create Comment" },

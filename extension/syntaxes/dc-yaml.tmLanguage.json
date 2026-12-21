@@ -1,0 +1,82 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Director's Comments Sidecar",
+  "scopeName": "source.yaml.dc",
+  "comment": "Sidecars are YAML (VS Code's own YAML 1.2 grammar) whose block scalars are Markdown. The block rule is injected, because the YAML grammar nests into map rules that would never try a top-level pattern.",
+  "patterns": [
+    {
+      "include": "source.yaml.1.2"
+    }
+  ],
+  "injections": {
+    "L:source.yaml.dc -meta.embedded.block.markdown": {
+      "patterns": [
+        {
+          "include": "#markdown-block"
+        }
+      ]
+    }
+  },
+  "repository": {
+    "markdown-block": {
+      "patterns": [
+        {
+          "include": "#markdown-block-at-line-start"
+        },
+        {
+          "include": "#markdown-block-after-indent"
+        }
+      ]
+    },
+    "markdown-block-at-line-start": {
+      "comment": "A `key: |` or `key: >` block scalar whose key line starts at the line start: the body is Markdown, indented deeper than the key.",
+      "begin": "^(\\s*)(\"[^\"]*\"|\\'[^\\']*\\'|[^\\s#:\"\\'][^:#]*?)\\s*(:)\\s+([|>][+-]?[0-9]?[+-]?)\\s*(#.*)?$",
+      "beginCaptures": {
+        "2": {
+          "name": "entity.name.tag.yaml"
+        },
+        "3": {
+          "name": "punctuation.separator.key-value.mapping.yaml"
+        },
+        "4": {
+          "name": "keyword.control.flow.block-scalar.yaml"
+        },
+        "5": {
+          "name": "comment.line.number-sign.yaml"
+        }
+      },
+      "while": "^(?:\\1\\s+|\\s*$)",
+      "contentName": "meta.embedded.block.markdown",
+      "patterns": [
+        {
+          "include": "text.html.markdown"
+        }
+      ]
+    },
+    "markdown-block-after-indent": {
+      "comment": "The same, when the YAML mapping rule has already consumed the key's indentation, so only a body line with more indentation than that continues it.",
+      "begin": "(?<!^)\\G(\"[^\"]*\"|\\'[^\\']*\\'|[^\\s#:\"\\'][^:#]*?)\\s*(:)\\s+([|>][+-]?[0-9]?[+-]?)\\s*(#.*)?$",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.name.tag.yaml"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.mapping.yaml"
+        },
+        "3": {
+          "name": "keyword.control.flow.block-scalar.yaml"
+        },
+        "4": {
+          "name": "comment.line.number-sign.yaml"
+        }
+      },
+      "while": "\\G(?:\\s+|$)",
+      "contentName": "meta.embedded.block.markdown",
+      "patterns": [
+        {
+          "include": "text.html.markdown"
+        }
+      ]
+    }
+  }
+}
