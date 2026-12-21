@@ -1,3 +1,9 @@
+## v1.3.0 (2026-12-21)
+
+### Feat
+
+- **extension**: outline of sidecars, and a user-facing README (#22)
+
 ## v1.2.0 (2026-12-21)
 
 ### Feat
