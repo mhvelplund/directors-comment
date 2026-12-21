@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { test } from "node:test";
-import { addEntry, chooseSidecar, findKeyLine, relPathFor, removeEntry } from "../src/sidecars.ts";
+import { addEntry, chooseSidecar, findKeyLine, relPathFor, removeEntry, scanSidecarKeys, sourceOfFileSidecar } from "../src/sidecars.ts";
 
 const p = (...s: string[]) => path.resolve("/proj", ...s);
 const has = (...files: string[]) => ({ exists: (f: string) => files.map((x) => path.resolve(x)).includes(path.resolve(f)) });
@@ -84,4 +84,24 @@ test("a body line that looks like a key is not an entry", () => {
   assert.equal(addEntry('"0": |\n  7: step\n', "file", "7", "x").existed, false);
   const dir = '"a.go":\n  "0": |\n    7: step\n  "7": real\n';
   assert.equal(removeEntry(dir, "dir", "7", "a.go").text, '"a.go":\n  "0": |\n    7: step\n');
+});
+
+test("scanSidecarKeys finds file keys and ids, never body lines or metadata", () => {
+  const text = 'root: true\n---\n"src/a.rs":\n  "id-1": |\n    7: not a key\n  \'id-2\': short\n  bare: x\n"b.rs":\n  "1": y\n';
+  const keys = scanSidecarKeys(text.split("\n"), "dir").map((k) => [k.role, k.text, k.file, k.line, k.start, k.end]);
+  assert.deepEqual(keys, [
+    ["file", "src/a.rs", undefined, 2, 1, 9],
+    ["id", "id-1", "src/a.rs", 3, 3, 7],
+    ["id", "id-2", "src/a.rs", 5, 3, 7],
+    ["id", "bare", "src/a.rs", 6, 2, 6],
+    ["file", "b.rs", undefined, 7, 1, 5],
+    ["id", "1", "b.rs", 8, 3, 4],
+  ]);
+});
+
+test("in a per-file sidecar every top-level key is an id, and the source is named by the sidecar", () => {
+  const keys = scanSidecarKeys(['"a": |', "  body: x", '"b": y'], "file");
+  assert.deepEqual(keys.map((k) => [k.role, k.text]), [["id", "a"], ["id", "b"]]);
+  assert.equal(sourceOfFileSidecar(path.resolve("/p/.main.go.dc.yaml")), path.resolve("/p/main.go"));
+  assert.equal(sourceOfFileSidecar(path.resolve("/p/.dc.yaml")), undefined);
 });

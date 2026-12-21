@@ -140,3 +140,32 @@ export function applyRemovals(text: string, edits: LineEdit[]): string {
   }
   return lines.join(eol);
 }
+
+export interface AnchorTag {
+  id: string;
+  /** True for `</dc id>`; opening and point tags are false. */
+  closing: boolean;
+  /** 0-based line and columns of the whole tag, `<dc id>`, `</dc id>` or `<dc id/>`. */
+  line: number;
+  start: number;
+  end: number;
+}
+
+/**
+ * Anchor-looking tags in comments, for making them links. Only tags after a comment opener on their line count, so a
+ * string that mentions one is left alone; `dc` stays the authority on what is a comment (the link's command asks it).
+ */
+export function findAnchorTags(lines: string[], d: Delimiters | undefined): AnchorTag[] {
+  if (!d) return [];
+  const openers = [d.line, d.block?.[0]].filter((o): o is string => !!o);
+  const out: AnchorTag[] = [];
+  const re = /<\/?[dD][cC]\s+([A-Za-z0-9_-]+)\s*\/?>/g;
+  lines.forEach((text, line) => {
+    re.lastIndex = 0;
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      const before = text.slice(0, m.index);
+      if (openers.some((o) => before.includes(o))) out.push({ id: m[1], closing: m[0].startsWith("</"), line, start: m.index, end: m.index + m[0].length });
+    }
+  });
+  return out;
+}

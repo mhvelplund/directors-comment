@@ -7,17 +7,26 @@ pointed to by tiny `<dc id>` anchors in source comments.
 - **Hover** over annotated code.
 - **Diagnostics** from `dc lint`, for unsaved edits too.
 - **Edit, create and delete comments** from the command palette (bind your own keys to `dc.editComment`,
-  `dc.createComment`, `dc.deleteComment`) or from the **Comments** submenu of the editor's right-click menu. Edit and Delete
-  act on the comment covering the cursor (a quick pick asks which one when several do); Delete is offered only there.
-  - *Edit Comment* opens the sidecar at the comment's entry (and offers to create the entry when the anchor has none).
+  `dc.createComment`, `dc.deleteComment`) or from the **Director's Comments** submenu of the editor's right-click menu. Go to Comment
+  and Delete act on the comment covering the cursor (a quick pick asks which one when several do) and are offered only
+  there; the menu offers *Create Comment from Selection* when text is selected and *Create Comment on This Line* otherwise.
+  - *Go to Comment* (command `dc.editComment`) opens the sidecar at the comment's entry (and offers to create the entry when the anchor has none).
   - *Create Comment* adds a point anchor at the cursor, or a span around the selected lines, and an empty entry in the
     nearest existing sidecar (the file's own, the directory's `.dc.yaml`, then parents, as `dc` resolves ids); with none,
     it creates `.<file>.dc.yaml`. The sidecar opens with the cursor in the new entry. The anchor is checked with `dc lint`
     first.
   - *Delete Comment* removes the anchors (a span's two tags, or a point anchor, trailing ones included) and the sidecar
     entry, after a confirmation. The sidecar is saved; the source stays an unsaved edit. One undo restores the source.
-  - *Go to Comment* and *Insert Anchor* are kept as the old names of Edit and Create, for existing keybindings.
-- **Sidecar schemas** for `.dc.yaml` files (completion and validation need the Red Hat YAML extension).
+  - `dc.goToComment` and `dc.insertAnchor` are kept as older command ids, for existing keybindings.
+- **Sidecar highlighting.** Sidecars (`.dc.yaml`, `.<file>.dc.yaml`) get their own language, *Director's Comments
+  Sidecar* (`dc-yaml`): the keys and values are highlighted as YAML by VS Code's own grammar, and the comment text of
+  `|` and `>` block scalars as Markdown by its Markdown grammar. Because it is a separate language, the Red Hat YAML
+  extension no longer validates or completes sidecars; `dc lint` still reports problems in them as diagnostics.
+  To use the Red Hat YAML extension on a sidecar anyway, switch its language mode to YAML.
+- **Links in sidecars.** A file path key links to that file, and a comment id links to the start of the comment in
+  the code (its opening or point anchor). Ctrl+click (Cmd+click) either one. Together with the anchor links in the
+  source, this makes flipping between a comment and its code a click each way.
+- **Sidecar schemas** for `.dc.yaml` files, for the Red Hat YAML extension when a sidecar is in YAML language mode.
 
 The extension runs the `dc` CLI, which must be installed. Set `dc.path` if it is not on `PATH`. It needs a `dc` that supports
 `--stdin` and `--stdin-filename`.

@@ -19,7 +19,7 @@ export class PanelProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
-    view.webview.options = { enableScripts: false, enableCommandUris: ["dc.installDelegate"] };
+    view.webview.options = { enableScripts: false, enableCommandUris: ["dc.installDelegate", "dc.openComment"] };
     view.onDidDispose(() => (this.view = undefined));
     view.onDidChangeVisibility(() => view.visible && void this.update());
     void this.update();
