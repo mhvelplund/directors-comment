@@ -47,7 +47,7 @@ Right-click in a source file and open the **Director's Comments** submenu. It of
 - Every change the extension makes to a sidecar leaves its keys sorted.
 
 The same commands are in the command palette under *Director's Comments:* (`dc.editComment`, `dc.createComment`,
-`dc.deleteComment`, `dc.renameComment`, `dc.moveCommentUp`, `dc.moveCommentDown`), if you want to bind keys to them.
+`dc.deleteComment`), if you want to bind keys to them.
 
 ### Jump between comments and code
 
