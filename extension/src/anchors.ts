@@ -169,3 +169,9 @@ export function findAnchorTags(lines: string[], d: Delimiters | undefined): Anch
   });
   return out;
 }
+
+/** Renames the tags of anchor `oldId` to `newId` (`<dc old>`, `</dc old>`, `<dc old/>`; ids are case-sensitive). */
+export function renameAnchors(lines: string[], oldId: string, newId: string): string[] {
+  const tag = new RegExp(`(<\\/?[dD][cC]\\s+)${oldId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s*\\/?>)`, "g");
+  return lines.map((l) => l.replace(tag, (_m, open: string, close: string) => `${open}${newId}${close}`));
+}
