@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { applyInsertions, applyRemovals, planRemoval, commentLine, delimitersFor, generateId, ID_PATTERN, planInsertion } from "../src/anchors.ts";
+import { applyInsertions, applyRemovals, findAnchorTags, planRemoval, commentLine, delimitersFor, generateId, ID_PATTERN, planInsertion } from "../src/anchors.ts";
 import { lintBuffer } from "../src/dc.ts";
 
 const slash = delimitersFor("go")!;
@@ -79,4 +79,14 @@ test("planRemoval handles block comments, any tag case, case-sensitive ids and u
   assert.deepEqual(planRemoval(["/* <DC Id> */", "a { }", "x /* </Dc Id> */"], "Id", css).edits, [{ line: 0, text: null }, { line: 2, text: "x" }]);
   assert.deepEqual(planRemoval(["# <dc id/>"], "ID", undefined).edits, []);
   assert.deepEqual(planRemoval(["# <dc id/>", "x = 1 -- <dc id/>"], "id", undefined).edits, [{ line: 0, text: null }, { line: 1, text: "x = 1" }]);
+});
+
+test("findAnchorTags finds tags in comments only", () => {
+  const lines = ["// <dc abc>", "fn f() {", '  let s = "<dc not>";', "  let t = 1; // <dc p-1/>", "} // </DC abc>"];
+  assert.deepEqual(
+    findAnchorTags(lines, delimitersFor("rust")).map((t) => [t.id, t.line, t.start, t.end]),
+    [["abc", 0, 3, 11], ["p-1", 3, 16, 25], ["abc", 4, 5, 14]],
+  );
+  assert.deepEqual(findAnchorTags(["<!-- <dc x> -->", "<dc y>"], delimitersFor("html")).map((t) => t.id), ["x"]);
+  assert.deepEqual(findAnchorTags(lines, undefined), []);
 });

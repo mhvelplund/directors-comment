@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { registerCommands } from "./commands.ts";
 import { registerContextKeys } from "./contextKey.ts";
+import { registerAnchorLinks } from "./links.ts";
 import { installNow } from "./delegateUi.ts";
 import { registerDiagnostics } from "./diagnostics.ts";
 import { registerHover } from "./hover.ts";
@@ -70,6 +71,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("dc.installSkill", () => installWithProgress(out)),
     vscode.window.registerWebviewViewProvider("dc.panel", panel),
+    registerAnchorLinks(svc),
     vscode.window.onDidChangeTextEditorSelection(() => (panel.refresh(), contextKeys.refresh())),
     vscode.window.onDidChangeActiveTextEditor(() => (panel.refresh(), contextKeys.refresh())),
     vscode.workspace.onDidChangeTextDocument(() => (panel.refresh(), contextKeys.refresh())),

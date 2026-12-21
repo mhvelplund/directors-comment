@@ -19,6 +19,12 @@ export function registerCommands(svc: Service, out: vscode.OutputChannel): vscod
     // The right-click menu shows one of these, by whether text is selected, so its label says what will happen.
     // The panel's sidecar button passes the id of the comment to open.
     vscode.commands.registerCommand("dc.openComment", (id?: unknown) => editComment(svc, out, typeof id === "string" ? id : undefined)),
+    // The target of an anchor link in the source: the document, the 0-based line of the tag and the comment id.
+    vscode.commands.registerCommand("dc.openAnchor", async (uri?: unknown, line?: unknown, id?: unknown) => {
+      if (typeof uri !== "string" || typeof line !== "number" || typeof id !== "string") return;
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(uri));
+      await editComment(svc, out, id, { doc, line });
+    }),
     vscode.commands.registerCommand("dc.createCommentFromSelection", create),
     vscode.commands.registerCommand("dc.createCommentHere", create),
   );
@@ -34,7 +40,12 @@ function sourceEditor(svc: Service): vscode.TextEditor | undefined {
 
 /** The comment covering the cursor to act on; asks which when several cover it. */
 async function pickComment(svc: Service, ed: vscode.TextEditor, placeHolder: string, id?: string): Promise<dc.Comment | undefined> {
-  const r = await svc.showAt(ed.document, ed.selection.active.line + 1);
+  return pickAt(svc, ed.document, ed.selection.active.line, placeHolder, id);
+}
+
+/** Like pickComment for a 0-based line of any document, such as the line of an anchor link that was clicked. */
+async function pickAt(svc: Service, doc: vscode.TextDocument, line: number, placeHolder: string, id?: string): Promise<dc.Comment | undefined> {
+  const r = await svc.showAt(doc, line + 1);
   const named = id === undefined ? undefined : r.comments.find((c) => c.id === id);
   if (named) return named;
   if (r.comments.length === 0) return void vscode.window.showInformationMessage("No director's comment covers this line.");
@@ -59,24 +70,25 @@ function wholeDocument(doc: vscode.TextDocument): vscode.Range {
  * Opens the sidecar entry of a comment covering the cursor (the one named `id` when given, as from the panel button);
  * offers to create an empty one when the anchor has none yet.
  */
-async function editComment(svc: Service, out: vscode.OutputChannel, id?: string): Promise<void> {
-  const ed = sourceEditor(svc);
-  if (!ed) return;
+async function editComment(svc: Service, out: vscode.OutputChannel, id?: string, at?: { doc: vscode.TextDocument; line: number }): Promise<void> {
+  const ed = at ? undefined : sourceEditor(svc);
+  const doc0 = at?.doc ?? ed?.document;
+  if (!doc0) return;
   // Opening a sidecar can take a moment (dc, then VS Code and the YAML language server), so say so in the status bar.
   const title = "Director's Comments: opening comment\u2026";
   await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, async () => {
     try {
       const t0 = Date.now();
-      const pick = await pickComment(svc, ed, "Edit which comment?", id);
+      const pick = at ? await pickAt(svc, at.doc, at.line, "Edit which comment?", id) : await pickComment(svc, ed!, "Edit which comment?", id);
       if (!pick) return;
-      const file = ed.document.uri.fsPath;
+      const file = doc0.uri.fsPath;
       if (!pick.source) {
         const answer = await vscode.window.showInformationMessage(`Anchor ${pick.id} has no comment in any sidecar yet.`, "Create It");
-        if (answer) await addStub(svc, ed.document, pick.id);
+        if (answer) await addStub(svc, doc0, pick.id);
         return;
       }
       const t1 = Date.now();
-      const sidecar = path.resolve(svc.cwdFor(ed.document), pick.source);
+      const sidecar = path.resolve(svc.cwdFor(doc0), pick.source);
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(sidecar));
       const t2 = Date.now();
       const rel = isDirSidecar(sidecar) ? relPathFor(sidecar, file) : undefined;
