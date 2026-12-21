@@ -1,3 +1,9 @@
+## v1.2.0 (2026-12-21)
+
+### Feat
+
+- **extension**: submenu, anchor and sidecar links, sidecar highlighting (#21)
+
 ## v1.1.0 (2026-12-20)
 
 ### Feat
