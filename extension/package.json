@@ -6,6 +6,8 @@
   "dcVersion": "1.2.0",
   "publisher": "mhvelplund",
   "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/mhvelplund/directors-comment.git" },
+  "homepage": "https://github.com/mhvelplund/directors-comment",
   "icon": "media/icon.png",
   "private": true,
   "type": "module",

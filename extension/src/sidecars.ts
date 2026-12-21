@@ -258,3 +258,54 @@ export function scanSidecarKeys(lines: string[], kind: SidecarKind): SidecarKey[
   }
   return out;
 }
+
+export interface OutlineNode {
+  role: "file" | "id";
+  name: string;
+  /** What the comment starts with: the inline value, or the first line of a block, cut to 80 characters. */
+  detail: string;
+  /** 0-based line and columns of the key text (what the editor selects). */
+  line: number;
+  start: number;
+  end: number;
+  /** The last line of the entry's block. */
+  endLine: number;
+  children: OutlineNode[];
+}
+
+function summaryOf(lines: string[], keyLine: number, endLine: number): string {
+  const value = (KEY_LINE.exec(lines[keyLine])?.[6] ?? "").trim();
+  let text = value;
+  if (/^[|>]/.test(value) || value === "") {
+    text = lines.slice(keyLine + 1, endLine + 1).find((l) => !isBlank(l))?.trim() ?? "";
+  }
+  return text.length > 80 ? `${text.slice(0, 79)}\u2026` : text;
+}
+
+/** The outline of a sidecar for the editor: files with their ids (per-directory), or just the ids (per-file). */
+export function sidecarOutline(lines: string[], kind: SidecarKind): OutlineNode[] {
+  const roots: OutlineNode[] = [];
+  let currentFile: OutlineNode | undefined;
+  for (const k of scanSidecarKeys(lines, kind)) {
+    const endLine = blockEnd(lines, k.line);
+    const node: OutlineNode = {
+      role: k.role,
+      name: k.text,
+      detail: k.role === "id" ? summaryOf(lines, k.line, endLine) : "",
+      line: k.line,
+      start: k.start,
+      end: k.end,
+      endLine,
+      children: [],
+    };
+    if (k.role === "file") {
+      currentFile = node;
+      roots.push(node);
+    } else if (kind === "dir" && currentFile) {
+      currentFile.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
+}
