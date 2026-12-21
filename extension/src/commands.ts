@@ -81,7 +81,8 @@ async function editComment(svc: Service, out: vscode.OutputChannel, id?: string)
       const t2 = Date.now();
       const rel = isDirSidecar(sidecar) ? relPathFor(sidecar, file) : undefined;
       const pos = new vscode.Position(findKeyLine(doc.getText().split(/\r?\n/), pick.id, rel), 0);
-      await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos) });
+      // Not a preview tab: a preview would replace the source file's tab when that was one, and "Go Back" could not return.
+      await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos), preview: false });
       out.appendLine(`Go to Comment ${pick.id}: dc ${t1 - t0} ms, read sidecar ${t2 - t1} ms, show ${Date.now() - t2} ms`);
     } catch (e) {
       report(out, e);
@@ -114,7 +115,7 @@ async function planStub(svc: Service, doc: vscode.TextDocument, id: string, we: 
 async function revealSidecar(uri: vscode.Uri, position: vscode.Position): Promise<void> {
   const doc = await vscode.workspace.openTextDocument(uri);
   await doc.save();
-  await vscode.window.showTextDocument(doc, { selection: new vscode.Range(position, position) });
+  await vscode.window.showTextDocument(doc, { selection: new vscode.Range(position, position), preview: false });
 }
 
 async function addStub(svc: Service, doc: vscode.TextDocument, id: string): Promise<void> {
