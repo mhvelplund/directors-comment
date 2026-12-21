@@ -17,7 +17,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
   const panel = new PanelProvider(svc, out);
   const diagnostics = registerDiagnostics(svc, out);
-  const contextKeys = registerContextKeys(svc);
+  const contextKeys = registerContextKeys(svc, out);
 
   // Language delegates are downloaded on request into global storage, per dc version (see delegateUi.ts).
   const refreshAll = () => {

@@ -18,7 +18,10 @@ function entry(c: Comment): string {
   if (c.comment === null) {
     return `<section>${head}<p class="missing">No comment in any sidecar.</p></section>`;
   }
-  const src = c.source ? `<p class="meta">${esc(c.source)}</p>` : "";
+  // A command link (allowed in the panel for this one command): opens the sidecar at this comment's entry.
+  const src = c.source
+    ? `<p><a class="button" title="Open the sidecar at this comment" href="command:dc.openComment?${encodeURIComponent(JSON.stringify([c.id]))}">${esc(c.source)}</a></p>`
+    : "";
   return `<section>${head}${md.render(c.comment)}${src}</section>`;
 }
 

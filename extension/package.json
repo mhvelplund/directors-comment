@@ -25,26 +25,33 @@
       ]
     },
     "commands": [
-      { "command": "dc.editComment", "title": "Director's Comments: Edit Comment" },
-      { "command": "dc.createComment", "title": "Director's Comments: Create Comment" },
-      { "command": "dc.deleteComment", "title": "Director's Comments: Delete Comment" },
-      { "command": "dc.goToComment", "title": "Director's Comments: Go to Comment (same as Edit Comment)" },
-      { "command": "dc.insertAnchor", "title": "Director's Comments: Insert Anchor (same as Create Comment)" },
-      { "command": "dc.installDelegate", "title": "Director's Comments: Download Missing Language Delegate" },
-      { "command": "dc.installSkill", "title": "Director's Comments: Install Agent Skill" }
+      { "command": "dc.editComment", "category": "Director's Comments", "title": "Go to Comment" },
+      { "command": "dc.createComment", "category": "Director's Comments", "title": "Create Comment" },
+      { "command": "dc.deleteComment", "category": "Director's Comments", "title": "Delete Comment" },
+      { "command": "dc.goToComment", "category": "Director's Comments", "title": "Go to Comment (older command id)" },
+      { "command": "dc.insertAnchor", "category": "Director's Comments", "title": "Insert Anchor (older command id)" },
+      { "command": "dc.openComment", "category": "Director's Comments", "title": "Open Comment by Id" },
+      { "command": "dc.createCommentFromSelection", "category": "Director's Comments", "title": "Create Comment from Selection" },
+      { "command": "dc.createCommentHere", "category": "Director's Comments", "title": "Create Comment on This Line" },
+      { "command": "dc.installDelegate", "category": "Director's Comments", "title": "Download Missing Language Delegate" },
+      { "command": "dc.installSkill", "category": "Director's Comments", "title": "Install Agent Skill" }
     ],
-    "submenus": [{ "id": "dc.commentsMenu", "label": "Comments" }],
+    "submenus": [{ "id": "dc.commentsMenu", "label": "Director's Comments" }],
     "menus": {
       "commandPalette": [
         { "command": "dc.goToComment", "when": "false" },
-        { "command": "dc.insertAnchor", "when": "false" }
+        { "command": "dc.insertAnchor", "when": "false" },
+        { "command": "dc.openComment", "when": "false" },
+        { "command": "dc.createCommentFromSelection", "when": "false" },
+        { "command": "dc.createCommentHere", "when": "false" }
       ],
       "editor/context": [
         { "submenu": "dc.commentsMenu", "group": "navigation@100", "when": "editorTextFocus && resourceScheme == file && !dc.isSidecar" }
       ],
       "dc.commentsMenu": [
         { "command": "dc.editComment", "group": "1_edit@1", "when": "dc.onComment" },
-        { "command": "dc.createComment", "group": "1_edit@2" },
+        { "command": "dc.createCommentFromSelection", "group": "1_edit@2", "when": "editorHasSelection" },
+        { "command": "dc.createCommentHere", "group": "1_edit@3", "when": "!editorHasSelection" },
         { "command": "dc.deleteComment", "group": "2_delete@1", "when": "dc.onComment" }
       ]
     },

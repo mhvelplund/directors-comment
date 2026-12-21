@@ -34,3 +34,15 @@ test("panel offers the download link for a missing delegate", () => {
   assert.match(html, /<a class="button" href="command:dc\.installDelegate\?%5B%22dc-rust%22%5D">Download dc-rust<\/a>/);
   assert.doesNotMatch(renderPanel({ ...base, comments: [] }), /command:/);
 });
+
+test("panel shows the sidecar as a button that opens that comment, escaped", () => {
+  const html = renderPanel({ ...base, comments: [c({ id: "a-1", source: "d/<x>.dc.yaml" })] });
+  assert.match(html, /<a class="button"[^>]*href="command:dc\.openComment\?%5B%22a-1%22%5D">d\/&lt;x&gt;\.dc\.yaml<\/a>/);
+  assert.doesNotMatch(renderPanel({ ...base, comments: [c({ comment: null, source: null })] }), /command:/);
+});
+
+test("panel does not let a comment's markdown add HTML or script links", () => {
+  const html = renderPanel({ ...base, comments: [c({ comment: "<img src=x onerror=alert(1)> [x](javascript:alert(1))" })] });
+  assert.doesNotMatch(html, /<img/);
+  assert.doesNotMatch(html, /href="javascript:/);
+});
