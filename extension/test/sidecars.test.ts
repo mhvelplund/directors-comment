@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { test } from "node:test";
-import { addEntry, chooseSidecar, findKeyLine, relPathFor, removeEntry, scanSidecarKeys, sourceOfFileSidecar } from "../src/sidecars.ts";
+import { addEntry, chooseSidecar, findKeyLine, relPathFor, removeEntry, scanSidecarKeys, sidecarOutline, sourceOfFileSidecar } from "../src/sidecars.ts";
 
 const p = (...s: string[]) => path.resolve("/proj", ...s);
 const has = (...files: string[]) => ({ exists: (f: string) => files.map((x) => path.resolve(x)).includes(path.resolve(f)) });
@@ -104,4 +104,16 @@ test("in a per-file sidecar every top-level key is an id, and the source is name
   assert.deepEqual(keys.map((k) => [k.role, k.text]), [["id", "a"], ["id", "b"]]);
   assert.equal(sourceOfFileSidecar(path.resolve("/p/.main.go.dc.yaml")), path.resolve("/p/main.go"));
   assert.equal(sourceOfFileSidecar(path.resolve("/p/.dc.yaml")), undefined);
+});
+
+test("sidecarOutline nests ids under their files and summarizes each comment", () => {
+  const text = 'root: true\n---\n"a.rs":\n  "id-1": |\n    First line.\n\n    More.\n  "id-2": Short one\n"b.rs":\n  "1": |\n    Only\n';
+  const o = sidecarOutline(text.split("\n"), "dir");
+  assert.deepEqual(o.map((n) => [n.name, n.line, n.endLine, n.children.map((c) => [c.name, c.detail, c.line, c.endLine])]), [
+    ["a.rs", 2, 7, [["id-1", "First line.", 3, 6], ["id-2", "Short one", 7, 7]]],
+    ["b.rs", 8, 10, [["1", "Only", 9, 10]]],
+  ]);
+  const flat = sidecarOutline(['"x": |', "  Hello", '"y": there'], "file");
+  assert.deepEqual(flat.map((n) => [n.name, n.detail, n.children.length]), [["x", "Hello", 0], ["y", "there", 0]]);
+  assert.equal(sidecarOutline(['"x": |', `  ${"a".repeat(100)}`], "file")[0].detail.length, 80);
 });

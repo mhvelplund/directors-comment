@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { findAnchorTags, delimitersFor } from "./anchors.ts";
-import { isDirSidecar, scanSidecarKeys, sourceOfFileSidecar } from "./sidecars.ts";
+import { isDirSidecar, scanSidecarKeys, sidecarOutline, sourceOfFileSidecar, type OutlineNode } from "./sidecars.ts";
 
 /**
  * In sidecars, file path keys link to the file and comment ids link to the start of the comment in the source, so
@@ -32,6 +32,24 @@ export function registerSidecarLinks(out: vscode.OutputChannel): vscode.Disposab
           link.tooltip = `Go to the start of comment ${k.text} in the code`;
           return [link];
         });
+      },
+    }),
+    // The Outline view, breadcrumbs and Go to Symbol for sidecars. The selector is by name, as for the links.
+    vscode.languages.registerDocumentSymbolProvider(selector, {
+      provideDocumentSymbols(doc) {
+        const lines = doc.getText().split(/\r?\n/);
+        const symbol = (n: OutlineNode): vscode.DocumentSymbol => {
+          const s = new vscode.DocumentSymbol(
+            n.name,
+            n.detail,
+            n.role === "file" ? vscode.SymbolKind.File : vscode.SymbolKind.Key,
+            new vscode.Range(n.line, 0, n.endLine, lines[n.endLine]?.length ?? 0),
+            new vscode.Range(n.line, n.start, n.line, n.end),
+          );
+          s.children = n.children.map(symbol);
+          return s;
+        };
+        return sidecarOutline(lines, isDirSidecar(doc.uri.fsPath) ? "dir" : "file").map(symbol);
       },
     }),
     vscode.commands.registerCommand("dc.openSource", (file?: unknown, id?: unknown) => {
