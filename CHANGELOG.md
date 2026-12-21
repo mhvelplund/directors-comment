@@ -1,3 +1,9 @@
+## v1.4.0 (2026-12-21)
+
+### Feat
+
+- **extension**: move comments between sidecars, rename comments, keep sidecars sorted (#24)
+
 ## v1.3.0 (2026-12-21)
 
 ### Feat

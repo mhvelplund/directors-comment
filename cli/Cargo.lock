@@ -100,7 +100,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "dc"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "jsonschema",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "dc-c"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "dc-cpp"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -129,14 +129,14 @@ dependencies = [
 
 [[package]]
 name = "dc-fake-delegate"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
 ]
 
 [[package]]
 name = "dc-go"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "dc-javascript"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "dc-markdown"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "dc-protocol"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "dc-python"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "dc-rust"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "dc-scan"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "tree-sitter",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "dc-shell"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "dc-typescript"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "dc-protocol",
  "dc-scan",
