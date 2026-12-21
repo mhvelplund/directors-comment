@@ -62,23 +62,31 @@ function wholeDocument(doc: vscode.TextDocument): vscode.Range {
 async function editComment(svc: Service, out: vscode.OutputChannel, id?: string): Promise<void> {
   const ed = sourceEditor(svc);
   if (!ed) return;
-  try {
-    const pick = await pickComment(svc, ed, "Edit which comment?", id);
-    if (!pick) return;
-    const file = ed.document.uri.fsPath;
-    if (!pick.source) {
-      const answer = await vscode.window.showInformationMessage(`Anchor ${pick.id} has no comment in any sidecar yet.`, "Create It");
-      if (answer) await addStub(svc, ed.document, pick.id);
-      return;
+  // Opening a sidecar can take a moment (dc, then VS Code and the YAML language server), so say so in the status bar.
+  const title = "Director's Comments: opening comment\u2026";
+  await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, async () => {
+    try {
+      const t0 = Date.now();
+      const pick = await pickComment(svc, ed, "Edit which comment?", id);
+      if (!pick) return;
+      const file = ed.document.uri.fsPath;
+      if (!pick.source) {
+        const answer = await vscode.window.showInformationMessage(`Anchor ${pick.id} has no comment in any sidecar yet.`, "Create It");
+        if (answer) await addStub(svc, ed.document, pick.id);
+        return;
+      }
+      const t1 = Date.now();
+      const sidecar = path.resolve(svc.cwdFor(ed.document), pick.source);
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(sidecar));
+      const t2 = Date.now();
+      const rel = isDirSidecar(sidecar) ? relPathFor(sidecar, file) : undefined;
+      const pos = new vscode.Position(findKeyLine(doc.getText().split(/\r?\n/), pick.id, rel), 0);
+      await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos) });
+      out.appendLine(`Go to Comment ${pick.id}: dc ${t1 - t0} ms, read sidecar ${t2 - t1} ms, show ${Date.now() - t2} ms`);
+    } catch (e) {
+      report(out, e);
     }
-    const sidecar = path.resolve(svc.cwdFor(ed.document), pick.source);
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(sidecar));
-    const rel = isDirSidecar(sidecar) ? relPathFor(sidecar, file) : undefined;
-    const pos = new vscode.Position(findKeyLine(doc.getText().split(/\r?\n/), pick.id, rel), 0);
-    await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos) });
-  } catch (e) {
-    report(out, e);
-  }
+  });
 }
 
 /**
