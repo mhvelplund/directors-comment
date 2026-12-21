@@ -1,3 +1,9 @@
+## v1.5.0 (2026-12-21)
+
+### Feat
+
+- **skill**: add directors-commentary skill for recording and respecting decisions (#25)
+
 ## v1.4.0 (2026-12-21)
 
 ### Feat
