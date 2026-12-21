@@ -47,6 +47,9 @@
       { "command": "dc.editComment", "category": "Director's Comments", "title": "Go to Comment" },
       { "command": "dc.createComment", "category": "Director's Comments", "title": "Create Comment" },
       { "command": "dc.deleteComment", "category": "Director's Comments", "title": "Delete Comment" },
+      { "command": "dc.renameComment", "category": "Director's Comments", "title": "Rename Comment" },
+      { "command": "dc.moveCommentUp", "category": "Director's Comments", "title": "Move Comment Up (Towards the Root Sidecar)" },
+      { "command": "dc.moveCommentDown", "category": "Director's Comments", "title": "Move Comment Down (Towards the File's Sidecar)" },
       { "command": "dc.goToComment", "category": "Director's Comments", "title": "Go to Comment (older command id)" },
       { "command": "dc.insertAnchor", "category": "Director's Comments", "title": "Insert Anchor (older command id)" },
       { "command": "dc.openAnchor", "category": "Director's Comments", "title": "Open Comment of an Anchor Link" },
@@ -60,6 +63,8 @@
     "submenus": [{ "id": "dc.commentsMenu", "label": "Director's Comments" }],
     "menus": {
       "commandPalette": [
+        { "command": "dc.moveCommentUp", "when": "dc.isSidecar" },
+        { "command": "dc.moveCommentDown", "when": "dc.isSidecar" },
         { "command": "dc.goToComment", "when": "false" },
         { "command": "dc.insertAnchor", "when": "false" },
         { "command": "dc.openComment", "when": "false" },
@@ -69,13 +74,16 @@
         { "command": "dc.createCommentHere", "when": "false" }
       ],
       "editor/context": [
-        { "submenu": "dc.commentsMenu", "group": "navigation@100", "when": "editorTextFocus && resourceScheme == file && !dc.isSidecar" }
+        { "submenu": "dc.commentsMenu", "group": "navigation@100", "when": "editorTextFocus && resourceScheme == file" }
       ],
       "dc.commentsMenu": [
         { "command": "dc.editComment", "group": "1_edit@1", "when": "dc.onComment" },
-        { "command": "dc.createCommentFromSelection", "group": "1_edit@2", "when": "editorHasSelection" },
-        { "command": "dc.createCommentHere", "group": "1_edit@3", "when": "!editorHasSelection" },
-        { "command": "dc.deleteComment", "group": "2_delete@1", "when": "dc.onComment" }
+        { "command": "dc.createCommentFromSelection", "group": "1_edit@2", "when": "editorHasSelection && !dc.isSidecar" },
+        { "command": "dc.createCommentHere", "group": "1_edit@3", "when": "!editorHasSelection && !dc.isSidecar" },
+        { "command": "dc.deleteComment", "group": "2_delete@1", "when": "dc.onComment" },
+        { "command": "dc.renameComment", "group": "3_refactor@1", "when": "dc.onComment || dc.isSidecar" },
+        { "command": "dc.moveCommentUp", "group": "3_refactor@2", "when": "dc.isSidecar" },
+        { "command": "dc.moveCommentDown", "group": "3_refactor@3", "when": "dc.isSidecar" }
       ]
     },
     "configuration": {

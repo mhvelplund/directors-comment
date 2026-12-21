@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { registerCommands } from "./commands.ts";
+import { registerCommands, registerRenameProvider } from "./commands.ts";
 import { registerContextKeys } from "./contextKey.ts";
 import { registerAnchorLinks } from "./links.ts";
 import { registerSidecarLinks } from "./sidecarLinks.ts";
@@ -47,6 +47,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     diagnostics,
     registerHover(svc, out),
     registerCommands(svc, out),
+    registerRenameProvider(svc, out),
     // The panel link passes the delegate's name; from the command palette, pick one when several are missing.
     vscode.commands.registerCommand("dc.installDelegate", async (name?: unknown) => {
       let info = typeof name === "string" ? svc.missing.get(name) : undefined;

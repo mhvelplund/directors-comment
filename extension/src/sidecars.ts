@@ -144,14 +144,24 @@ function entryLines(id: string, indent: number): string[] {
   return [`${pad}${quote(id)}: |`, `${pad}  `];
 }
 
+/** The id a block of entry lines (as `takeEntry` returns them, key at indent 0 after any comments) is for. */
+function blockId(block: string[]): string | undefined {
+  const key = block.find((l) => !isBlank(l) && !/^\s*#/.test(l));
+  const m = key ? KEY_LINE.exec(key) : null;
+  return m ? (m[2] ?? m[3] ?? m[4] ?? m[5]) : undefined;
+}
+
 /**
- * Adds an empty entry for `id`. A per-file sidecar gets it at the end. A per-directory sidecar gets it under the key of
- * `relPath` (created at the end when missing), after the metadata document if there is one.
+ * Puts an entry (`block`, its lines with the key at indent 0, as `takeEntry` returns them) into a sidecar and sorts the
+ * result. A per-file sidecar gets it at the top level. A per-directory sidecar gets it under the key of `relPath` (created
+ * when missing), after the metadata document if there is one. `line` and `column` point at the first body line.
  */
-export function addEntry(text: string, kind: SidecarKind, id: string, relPath: string): AddResult {
+export function putEntry(text: string, kind: SidecarKind, relPath: string, block: string[]): AddResult {
   const { lines: all, eol } = splitLines(text);
   // A final newline shows up as a last empty element; work without it and put it back.
   const lines = text === "" ? [] : all[all.length - 1] === "" ? all.slice(0, -1) : all;
+  const id = blockId(block);
+  if (id === undefined) throw new Error("putEntry: the block has no key");
   const existing = findEntry(lines, id, kind === "dir" ? relPath : undefined);
   if (existing >= 0) return { text, line: existing, column: 0, existed: true };
 
@@ -169,10 +179,48 @@ export function addEntry(text: string, kind: SidecarKind, id: string, relPath: s
       indent = 2;
     }
   }
-  added.push(...entryLines(id, indent));
+  const pad = " ".repeat(indent);
+  added.push(...block.map((l) => (l === "" ? l : pad + l)));
   lines.splice(insertAt, 0, ...added);
-  const line = insertAt + added.length - 1;
-  return { text: lines.join(eol) + eol, line, column: indent + 2, existed: false };
+  const sorted = sortSidecar(lines.join(eol) + eol, kind);
+  const at = Math.max(0, findEntry(splitLines(sorted).lines, id, kind === "dir" ? relPath : undefined));
+  return { text: sorted, line: at + 1, column: indent + 2, existed: false };
+}
+
+/** Adds an empty entry for `id` (see putEntry). */
+export function addEntry(text: string, kind: SidecarKind, id: string, relPath: string): AddResult {
+  return putEntry(text, kind, relPath, entryLines(id, 0));
+}
+
+export interface TakeResult {
+  /** The text without the entry, sorted. Unchanged when `removed` is false. */
+  text: string;
+  /** False when the id had no entry. */
+  removed: boolean;
+  /** The entry's lines (the comment lines directly above its key, the key and its whole comment), key at indent 0. */
+  block: string[];
+}
+
+/** Takes the entry for `id` out; in a per-directory sidecar also its file key once that is empty. */
+export function takeEntry(text: string, kind: SidecarKind, id: string, relPath: string): TakeResult {
+  const { lines, eol } = splitLines(text);
+  const at = findEntry(lines, id, kind === "dir" ? relPath : undefined);
+  if (at < 0) return { text, removed: false, block: [] };
+  const base = indentOf(lines[at]);
+  let start = at;
+  while (start > 0 && /^\s*#/.test(lines[start - 1]) && indentOf(lines[start - 1]) === base) start--;
+  const end = blockEnd(lines, at);
+  const block = lines.slice(start, end + 1).map((l) => l.slice(Math.min(base, indentOf(l))));
+  lines.splice(start, end - start + 1);
+  if (kind === "dir") {
+    const fileKey = findFileKey(lines, relPath);
+    if (fileKey >= 0) {
+      const fend = blockEnd(lines, fileKey);
+      const empty = lines.slice(fileKey + 1, fend + 1).every((l) => isBlank(l) || l.trimStart().startsWith("#"));
+      if (empty) lines.splice(fileKey, fend - fileKey + 1);
+    }
+  }
+  return { text: sortSidecar(lines.join(eol), kind), removed: true, block };
 }
 
 export interface RemoveResult {
@@ -183,19 +231,105 @@ export interface RemoveResult {
 
 /** Removes the entry for `id` (with its whole comment); in a per-directory sidecar also its file key once that is empty. */
 export function removeEntry(text: string, kind: SidecarKind, id: string, relPath: string): RemoveResult {
+  const { text: out, removed } = takeEntry(text, kind, id, relPath);
+  return { text: out, removed };
+}
+
+/** True when the sidecar has an entry for `id` (for `relPath` in a per-directory sidecar). */
+export function hasEntry(text: string, kind: SidecarKind, id: string, relPath: string): boolean {
+  return findEntry(splitLines(text).lines, id, kind === "dir" ? relPath : undefined) >= 0;
+}
+
+/** Renames the key of an entry (written quoted) and sorts. Unchanged, with `renamed` false, when there is no such entry. */
+export function renameEntry(text: string, kind: SidecarKind, oldId: string, newId: string, relPath: string): { text: string; renamed: boolean } {
   const { lines, eol } = splitLines(text);
-  const at = findEntry(lines, id, kind === "dir" ? relPath : undefined);
-  if (at < 0) return { text, removed: false };
-  lines.splice(at, blockEnd(lines, at) - at + 1);
-  if (kind === "dir") {
-    const fileKey = findFileKey(lines, relPath);
-    if (fileKey >= 0) {
-      const end = blockEnd(lines, fileKey);
-      const empty = lines.slice(fileKey + 1, end + 1).every((l) => isBlank(l) || l.trimStart().startsWith("#"));
-      if (empty) lines.splice(fileKey, end - fileKey + 1);
+  const at = findEntry(lines, oldId, kind === "dir" ? relPath : undefined);
+  if (at < 0) return { text, renamed: false };
+  const esc = escapeRe(oldId);
+  lines[at] = lines[at].replace(new RegExp(`^( *)(["']?)${esc}\\2(\\s*:)`), (_m, pad: string, _q: string, colon: string) => `${pad}${quote(newId)}${colon}`);
+  return { text: sortSidecar(lines.join(eol), kind), renamed: true };
+}
+
+interface SortEntry {
+  key: string;
+  lines: string[];
+  /** Empty lines after the entry. */
+  gap: string[];
+}
+
+/**
+ * Sorts the entries of one region whose keys sit at indent `level`. Comment lines directly above an entry travel with it,
+ * and so do the empty lines after it. With `nested`, the entries are file keys and their own ids are sorted too.
+ */
+function sortRegion(lines: string[], level: number, nested: boolean): string[] {
+  const preamble: string[] = [];
+  const entries: SortEntry[] = [];
+  let pending: string[] = [];
+  let cur: SortEntry | undefined;
+  for (const line of lines) {
+    if (isBlank(line) && line.length <= level) {
+      (cur && pending.length === 0 ? cur.gap : pending).push(line);
+      continue;
+    }
+    const ind = indentOf(line);
+    if (/^\s*#/.test(line) && ind <= level) {
+      pending.push(line);
+      continue;
+    }
+    const m = ind === level ? KEY_LINE.exec(line) : null;
+    if (m) {
+      cur = { key: m[2] ?? m[3] ?? m[4] ?? m[5], lines: [...pending, line], gap: [] };
+      entries.push(cur);
+      pending = [];
+      continue;
+    }
+    if (cur) {
+      cur.lines.push(...cur.gap, ...pending, line);
+      cur.gap = [];
+    } else {
+      preamble.push(...pending, line);
+    }
+    pending = [];
+  }
+  if (entries.length === 0) return lines;
+  if (nested) {
+    for (const e of entries) {
+      const head = e.lines.findIndex((l) => !/^\s*#/.test(l));
+      const body = e.lines.slice(head + 1);
+      const first = body.find((l) => !isBlank(l) && !/^\s*#/.test(l));
+      if (first) e.lines = [...e.lines.slice(0, head + 1), ...sortRegion(body, indentOf(first), false)];
     }
   }
-  return { text: lines.join(eol), removed: true };
+  const lastGap = entries[entries.length - 1].gap;
+  const order = entries
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => cmp(a.e.key, b.e.key) || a.i - b.i)
+    .map((x) => x.e);
+  const out = [...preamble];
+  order.forEach((e, i) => out.push(...e.lines, ...(i === order.length - 1 ? lastGap : e.gap)));
+  return [...out, ...pending];
+}
+
+/** Case-insensitive order, with the case-sensitive one as the tiebreak. */
+function cmp(a: string, b: string): number {
+  const la = a.toLowerCase();
+  const lb = b.toLowerCase();
+  return la < lb ? -1 : la > lb ? 1 : a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Sorts a sidecar's keys: the ids of a per-file sidecar; the file keys, and the ids under each, of a per-directory one. The
+ * metadata document stays first. Line based like the other edits, so the user's formatting survives; sorting twice changes
+ * nothing.
+ */
+export function sortSidecar(text: string, kind: SidecarKind): string {
+  if (text.trim() === "") return text;
+  const { lines, eol } = splitLines(text);
+  const final = lines[lines.length - 1] === "";
+  if (final) lines.pop();
+  const start = commentsStart(lines);
+  const sorted = [...lines.slice(0, start), ...sortRegion(lines.slice(start), 0, kind === "dir")];
+  return sorted.join(eol) + (final ? eol : "");
 }
 
 /** The source file a per-file sidecar `.<name>.dc.yaml` is for, as a path next to it; undefined for other names. */

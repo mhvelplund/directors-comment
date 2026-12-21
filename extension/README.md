@@ -29,6 +29,7 @@ Right-click in a source file and open the **Director's Comments** submenu. It of
 | In code covered by a comment                | **Go to Comment** and **Delete Comment**                        |
 | With text selected                          | **Create Comment from Selection**                               |
 | With no selection                           | **Create Comment on This Line**                                 |
+| In a sidecar                                | **Rename Comment**, **Move Comment Up** and **Move Comment Down** |
 
 - **Create** adds the anchors for you: one anchor on the line, or an opening and closing anchor around the selected lines.
   It then adds an empty entry for it to the nearest sidecar (the file's own `.<file>.dc.yaml`, else the folder's
@@ -38,7 +39,14 @@ Right-click in a source file and open the **Director's Comments** submenu. It of
 - **Delete** removes the anchors and the sidecar entry, after asking. The sidecar is saved; the source file stays an unsaved
   edit, so one undo brings it back. When several comments cover the cursor, a list asks which one you mean.
 
-The same three commands are in the command palette under *Director's Comments:* (`dc.editComment`, `dc.createComment`,
+- **Rename** gives a comment a new id (blank makes a random one): the anchors in the source and the key in the sidecar change
+  together, and it refuses an id that is already taken. It works from the source (the comment at the cursor) and from a sidecar. **F2** (Rename Symbol) on an anchor tag, or on an id in a sidecar, does the same.
+- **Move Up / Down** (in a sidecar, with the cursor in a comment) moves the comment one level along the sidecars that can hold
+  it: the file's own sidecar, then each folder's `.dc.yaml` up to the root (`root: true`, the git root with `dc.gitRoot`, or
+  the workspace folder). A missing sidecar is created.
+- Every change the extension makes to a sidecar leaves its keys sorted.
+
+The same commands are in the command palette under *Director's Comments:* (`dc.editComment`, `dc.createComment`,
 `dc.deleteComment`), if you want to bind keys to them.
 
 ### Jump between comments and code
