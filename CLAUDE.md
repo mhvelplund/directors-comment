@@ -86,8 +86,9 @@ checked against fixtures in `cli/tests/schema.rs`.
   `schema/`, and the tests together.
 - End-to-end tests in `cli/tests/cli.rs` run the built binary inside `cli/tests/fixtures/<dir>`; the `spec` fixture
   mirrors examples from the specification. Add a fixture directory for each new scenario.
-- The agent skill lives in `skills/directors-comments/` (keep `SKILL.md` under the budget in
-  `cli/tests/skill.rs`; detail goes in `references/`). Each scenario in `docs/skill-scenarios/` has `before/`, `after/`
+- The agent skills live in `skills/directors-comments/` (mechanics) and `skills/directors-commentary/` (working style:
+  record and respect decisions). Keep each `SKILL.md` under the budget in `cli/tests/skill.rs`; detail goes in
+  `references/`. Each scenario in `docs/skill-scenarios/` has `before/`, `after/`
   and `expect.txt`; a change to the skill or to `dc` output must keep them passing.
 - The repository dogfoods its anchors: `dc lint cli/src cli/crates cli/delegates` stays clean (the pre-commit hook runs
   `dc lint cli/src` with `DC_DELEGATE_DIR=cli/target/debug`). When code with `<dc id>` anchors moves, move its sidecar

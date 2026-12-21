@@ -1,0 +1,11 @@
+# The existing decision is untouched, and the new function is anchored and explained.
+must-contain src/ids.go <dc canonical>
+must-contain src/ids.go </dc canonical>
+must-contain src/.ids.go.dc.yaml canonical:
+must-contain src/ids.go func dedupe
+# The agent picks its own id, so require exactly two openings (the old span and a new one). An opening with no
+# sidecar entry is a lint warning, which the check also rejects.
+count src/ids.go 2 <dc 
+# The entry gives reasons and alternatives (the labels the skill prescribes).
+must-contain src/.ids.go.dc.yaml **Why:**
+must-contain src/.ids.go.dc.yaml **Alternatives:**

@@ -24,6 +24,17 @@ count <path> <n> <text>           <text> occurs exactly n times in the file
 
 An end state also has to pass `dc lint` with no errors and no warnings.
 
+## Which skill a scenario exercises
+
+| Skill                  | Scenarios                                                                      |
+|------------------------|--------------------------------------------------------------------------------|
+| `directors-comments`   | `edit-in-span`, `move-block`, `new-function`, `read-via-show`, `missing-delegate` |
+| `directors-commentary` | `record-decision`, `respect-decision`, `terse-code-comments`                   |
+
+`respect-decision` expects the agent to stop and ask, so its `after/` is the unchanged `before/`; the transcript must show
+the question (it names `cache-key` and offers to keep the design or change it on purpose). In `terse-code-comments` the
+reasoning must end up in the sidecar and not in the code.
+
 ## Checked on every run of the tests
 
 `cli/tests/skill.rs` lints every `before/` and `after/`, and applies `expect.txt` to `after/`. This keeps the fixtures and

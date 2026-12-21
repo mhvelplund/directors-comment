@@ -1,0 +1,5 @@
+cache-key: |
+  The cache key includes the tenant id, not just the URL.
+
+  Feature flags make the same URL return different bodies per tenant, so a URL-only key would serve one tenant's page to
+  another. Do not drop the tenant from the key, even for pages that look public: the flags apply to them too.

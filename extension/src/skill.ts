@@ -10,7 +10,8 @@ import * as path from "node:path";
 /** Pinned so a change in the third-party CLI's flags cannot silently break the install. */
 export const SKILLS_VERSION = "1.11.0";
 export const SKILL_SOURCE = "mhvelplund/directors-comment";
-export const SKILL_NAME = "directors-comments";
+/** The reference skill (mechanics) and its companion (working style: record and respect decisions). */
+export const SKILL_NAMES = ["directors-comments", "directors-commentary"];
 export const INSTALL_TIMEOUT_MS = 120_000;
 
 export interface Invocation {
@@ -28,19 +29,20 @@ export function installInvocation(
 ): Invocation {
   return {
     command: platform === "win32" ? "npx.cmd" : "npx",
-    args: ["--yes", `skills@${SKILLS_VERSION}`, "add", SKILL_SOURCE, "--skill", SKILL_NAME, "--global", "--yes"],
+    args: ["--yes", `skills@${SKILLS_VERSION}`, "add", SKILL_SOURCE, ...SKILL_NAMES.flatMap((n) => ["--skill", n]), "--global", "--yes"],
     env: { ...env, CI: "1", DISABLE_TELEMETRY: "1", DO_NOT_TRACK: "1" },
     shell: platform === "win32",
   };
 }
 
-/** Where a global install lands: the shared copy, and the Claude Code link into it. */
-export function installedPaths(home: string = os.homedir()): string[] {
-  return [path.join(home, ".agents", "skills", SKILL_NAME), path.join(home, ".claude", "skills", SKILL_NAME)];
+/** Where a global install of one skill lands: the shared copy, and the Claude Code link into it. */
+export function installedPaths(name: string, home: string = os.homedir()): string[] {
+  return [path.join(home, ".agents", "skills", name), path.join(home, ".claude", "skills", name)];
 }
 
+/** Installed means every skill is present, so a machine that has only the first one is offered the companion. */
 export function isInstalled(home?: string, exists: (p: string) => boolean = fs.existsSync): boolean {
-  return installedPaths(home).some(exists);
+  return SKILL_NAMES.every((name) => installedPaths(name, home).some(exists));
 }
 
 export interface RawResult {

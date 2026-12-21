@@ -92,7 +92,7 @@ root: true
 - Never remove, move or unbalance anchors. If code moves, its anchors move with it.
 - If you rename or move a file, move its sidecar (or its entries) too. If you delete an anchor, delete its entry.
 - **Update the director's comments of code you change.** Drift is not detected automatically.
-- Put your reasoning and context in the director's comment, not in long inline comments.
+- Put your reasoning in the director's comment, not in long inline comments. The `directors-commentary` skill covers how.
 - Run `dc lint [path]` after editing. Errors (exit 1) must be fixed; a warning for an anchor with no comment means you
   forgot its sidecar entry.
 

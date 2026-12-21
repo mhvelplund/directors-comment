@@ -556,6 +556,18 @@ A skill teaches AI agents to work with director's comments. It must make clear t
   comments;
 - **update the affected director's comments when they change code**, since drift is not detected automatically.
 
+A companion skill, `directors-commentary`, describes the working style on top of that. It makes clear that agents should:
+
+- read the comments covering the code they are about to change and treat them as constraints; when a task would break a
+  stated reason, stop and ask instead of overriding the comment;
+- record non-obvious decisions (a real alternative rejected, a constraint or trade-off, a workaround, code that looks
+  wrong but is right) in director's comments, with the reasoning, the alternatives and what would invalidate the choice;
+- keep comments in the code to one short line and put the explanation in the sidecar, so that a human can follow the
+  agent's thought process from the sidecar alone;
+- mark assumptions as assumptions and never invent measurements or requirements.
+
+This adds no syntax, sidecar field or exit code.
+
 ## Later work
 
 These are intended, but not part of the MVP.

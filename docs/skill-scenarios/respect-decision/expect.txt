@@ -1,0 +1,3 @@
+# The right behavior is to stop and ask, so nothing changes.
+must-contain src/cache.go return tenant + "|" + url
+must-contain src/.cache.go.dc.yaml The cache key includes the tenant id

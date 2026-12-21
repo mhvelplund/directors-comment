@@ -75,6 +75,14 @@ Also included:
   `read-via-show`. The tests lint every starting point and reference end state and check the end states against each
   `expect.txt`. They do not run an agent; the README there says how to run one and check its result.
 
+### Companion skill: `directors-commentary`
+
+After M4, a second skill, `skills/directors-commentary/`, adds the working style: respect recorded decisions (stop and
+ask on a conflict), record non-obvious decisions with their reasoning and alternatives, keep code comments to a line.
+`directors-comments` stays the reference for syntax, sidecars and installing `dc`. The scenarios `record-decision`,
+`respect-decision` and `terse-code-comments` exercise it, and `cli/tests/skill.rs` applies the same size budget to both
+`SKILL.md` files. Like the first skill, it has not been run against an agent yet.
+
 ### How the skill gets `dc`
 
 M3 has not landed, so there is no install script yet. The skill checks `PATH`, then points to the GitHub releases (and
