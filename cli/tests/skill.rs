@@ -152,7 +152,8 @@ fn skill_stays_small() {
 /// The companion skill must point at the reference skill, keep the stop-and-ask rule, and link only files that exist.
 #[test]
 fn commentary_skill_is_wired() {
-    let skill = fs::read_to_string(commentary_dir().join("SKILL.md")).unwrap();
+    // Windows checkouts may convert line endings.
+    let skill = fs::read_to_string(commentary_dir().join("SKILL.md")).unwrap().replace("\r\n", "\n");
     assert!(skill.starts_with("---\nname: directors-commentary\n"), "front matter name must be directors-commentary");
     assert!(skill.contains("`directors-comments`"), "SKILL.md does not point at the directors-comments skill");
     assert!(skill.contains("stop and ask"), "SKILL.md lost the stop-and-ask rule");
