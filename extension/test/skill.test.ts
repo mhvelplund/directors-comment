@@ -10,7 +10,7 @@ test("the install is non-interactive, global and pinned", () => {
   const inv = installInvocation("linux", { PATH: "/bin" });
   assert.equal(inv.command, "npx");
   assert.deepEqual(inv.args, [
-    "--yes", `skills@${SKILLS_VERSION}`, "add", "mhvelplund/directors-comment", "--skill", "directors-comments", "--global", "--yes",
+    "--yes", `skills@${SKILLS_VERSION}`, "add", "mhvelplund/directors-comment", "--skill", "directors-comments", "--skill", "directors-commentary", "--global", "--yes",
   ]);
   assert.equal(inv.env.CI, "1");
   assert.equal(inv.env.DISABLE_TELEMETRY, "1");
@@ -25,12 +25,18 @@ test("on Windows npx is the .cmd shim, run through a shell", () => {
   assert.equal(inv.shell, true);
 });
 
-test("the skill counts as installed when either global location exists", () => {
-  const [shared, claude] = installedPaths("/home/u");
+test("the skills count as installed when each has either global location", () => {
+  const [shared, claude] = installedPaths("directors-comments", "/home/u");
   assert.equal(shared, path.join("/home/u", ".agents", "skills", "directors-comments"));
-  assert.equal(isInstalled("/home/u", (p) => p === claude), true);
-  assert.equal(isInstalled("/home/u", (p) => p === shared), true);
+  const [sharedCommentary, claudeCommentary] = installedPaths("directors-commentary", "/home/u");
+  assert.equal(isInstalled("/home/u", (p) => [shared, sharedCommentary].includes(p)), true);
+  assert.equal(isInstalled("/home/u", (p) => [claude, claudeCommentary].includes(p)), true);
   assert.equal(isInstalled("/home/u", () => false), false);
+});
+
+test("having only the reference skill is not enough, so the companion gets offered", () => {
+  const [shared] = installedPaths("directors-comments", "/home/u");
+  assert.equal(isInstalled("/home/u", (p) => p === shared), false);
 });
 
 test("a clean exit is success and keeps the output", async () => {

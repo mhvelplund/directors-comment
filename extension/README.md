@@ -77,8 +77,11 @@ without a restart. For `.h` headers, which both C and C++ use, the `dc.headerLan
 
 ### For AI agents
 
-The extension can install an [agent skill](https://github.com/mhvelplund/directors-comment/tree/main/skills/directors-comments)
-that teaches coding agents to read comments with `dc show`, keep anchors intact and update comments when they change code.
+The extension can install two [agent skills](https://github.com/mhvelplund/directors-comment/tree/main/skills).
+`directors-comments` teaches coding agents to read comments with `dc show`, keep anchors intact and update comments when
+they change code. `directors-commentary` is the working style on top: the agent records the reasoning behind its
+non-obvious decisions in director's comments, keeps comments in the code to a line, and stops to ask when a task would
+break a decision a comment records.
 It offers when the extension starts, or run *Director's Comments: Install Agent Skill*.
 
 ### Settings

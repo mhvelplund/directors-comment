@@ -3,9 +3,12 @@
 Install the skill with [`npx skills`](https://github.com/vercel-labs/skills), which puts it into the agents it finds:
 
 ```sh
-npx skills add mhvelplund/directors-comment --skill directors-comments          # asks which agents
-npx skills add mhvelplund/directors-comment --skill directors-comments -g -y    # global, no prompts
+npx skills add mhvelplund/directors-comment --skill directors-comments --skill directors-commentary  # asks which agents
+npx skills add mhvelplund/directors-comment --skill directors-comments --skill directors-commentary -g -y  # global
 ```
+
+`directors-commentary` is the companion: it makes the agent record its reasoning in director's comments and respect the
+decisions already there. It relies on `directors-comments` for the mechanics, so install both.
 
 The skill is a Claude Code skill directory, and Claude Code loads `SKILL.md` when its description matches the task.
 

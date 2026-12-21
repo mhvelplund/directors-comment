@@ -28,7 +28,7 @@ export async function offerSkill(ctx: vscode.ExtensionContext, out: vscode.Outpu
   const install = "Install";
   const never = "Don't ask again";
   const pick = await vscode.window.showInformationMessage(
-    "Install the Director's Comments agent skill, so AI agents read and keep your comments?",
+    "Install the Director's Comments agent skills, so AI agents read and keep your comments and record their decisions?",
     install,
     "Not now",
     never,

@@ -20,6 +20,10 @@ fn skill_dir() -> PathBuf {
     repo().join("skills/directors-comments")
 }
 
+fn commentary_dir() -> PathBuf {
+    repo().join("skills/directors-commentary")
+}
+
 fn scenario_names() -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(scenarios())
         .unwrap()
@@ -137,10 +141,31 @@ fn result() {
 #[test]
 fn skill_stays_small() {
     const SKILL_BUDGET: u64 = 6_000;
-    let skill = fs::metadata(skill_dir().join("SKILL.md")).unwrap().len();
-    let references: u64 = fs::read_dir(skill_dir().join("references")).unwrap().map(|e| e.unwrap().metadata().unwrap().len()).sum();
-    println!("SKILL.md: {skill} bytes; references: {references} bytes");
-    assert!(skill <= SKILL_BUDGET, "SKILL.md is {skill} bytes, budget {SKILL_BUDGET}: move detail to references/");
+    for dir in [skill_dir(), commentary_dir()] {
+        let skill = fs::metadata(dir.join("SKILL.md")).unwrap().len();
+        let references: u64 = fs::read_dir(dir.join("references")).unwrap().map(|e| e.unwrap().metadata().unwrap().len()).sum();
+        println!("{}: SKILL.md {skill} bytes; references: {references} bytes", dir.display());
+        assert!(skill <= SKILL_BUDGET, "{}/SKILL.md is {skill} bytes, budget {SKILL_BUDGET}: move detail to references/", dir.display());
+    }
+}
+
+/// The companion skill must point at the reference skill, keep the stop-and-ask rule, and link only files that exist.
+#[test]
+fn commentary_skill_is_wired() {
+    let skill = fs::read_to_string(commentary_dir().join("SKILL.md")).unwrap();
+    assert!(skill.starts_with("---\nname: directors-commentary\n"), "front matter name must be directors-commentary");
+    assert!(skill.contains("`directors-comments`"), "SKILL.md does not point at the directors-comments skill");
+    assert!(skill.contains("stop and ask"), "SKILL.md lost the stop-and-ask rule");
+    let mut links = 0;
+    for part in skill.split("references/").skip(1) {
+        let name: String = part.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+        let name = name.trim_end_matches('.');
+        assert!(commentary_dir().join("references").join(name).is_file(), "SKILL.md links references/{name}, which does not exist");
+        links += 1;
+    }
+    assert!(links > 0, "SKILL.md links no reference files");
+    let reference = fs::read_to_string(skill_dir().join("SKILL.md")).unwrap();
+    assert!(reference.contains("directors-commentary"), "directors-comments does not mention the companion skill");
 }
 
 /// A missing language delegate is not "no comments": the skill must tell the agent to ask and point at the recipe.

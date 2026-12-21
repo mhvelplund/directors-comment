@@ -1,0 +1,4 @@
+base-delay: |
+  First delay of the backoff schedule.
+
+  Small on purpose: most failures are a dropped packet, and the first retry should be nearly immediate.

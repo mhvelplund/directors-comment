@@ -1,0 +1,4 @@
+canonical: |
+  Returns the canonical id of a group: the first one.
+
+  Callers pass ids sorted ascending, so the first is the smallest. Nothing here sorts; do not rely on any other order.

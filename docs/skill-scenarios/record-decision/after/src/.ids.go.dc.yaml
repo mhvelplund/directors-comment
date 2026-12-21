@@ -1,0 +1,15 @@
+canonical: |
+  Returns the canonical id of a group: the first one.
+
+  Callers pass ids sorted ascending, so the first is the smallest. Nothing here sorts; do not rely on any other order.
+dedupe: |
+  Removes duplicate ids and returns them sorted ascending.
+
+  **Why:** `canonical` takes the first id and assumes it is the smallest, so the result must be sorted. Sorting first
+  also lets `slices.Compact` drop duplicates in one pass, and the input slice is cloned so callers keep their order.
+
+  **Alternatives:** a map-based dedup is O(n) but its output order is random, so it would still need a sort and
+  would allocate more.
+
+  **Do not change if:** you replace the sort with an order-preserving dedup; `canonical` would then return an
+  arbitrary id.

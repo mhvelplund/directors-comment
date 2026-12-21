@@ -1,0 +1,11 @@
+base-delay: |
+  First delay of the backoff schedule.
+
+  Small on purpose: most failures are a dropped packet, and the first retry should be nearly immediate.
+backoff: |
+  Doubles `baseDelay` per attempt, capped at 30 seconds.
+
+  **Why:** the upstream closes idle connections after 30 seconds, so waiting longer would reconnect anyway and gains
+  nothing. The `d <= 0` check catches the shift overflowing for large attempt numbers.
+
+  **Do not change if:** the upstream idle timeout changes; the cap should follow it.

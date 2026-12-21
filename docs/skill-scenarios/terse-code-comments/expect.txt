@@ -1,0 +1,9 @@
+must-contain src/backoff.go func backoff
+must-contain src/backoff.go <dc base-delay>
+must-contain src/.backoff.go.dc.yaml base-delay:
+must-contain src/.backoff.go.dc.yaml backoff:
+count src/backoff.go 2 <dc 
+# The reasoning is in the sidecar and nowhere in the code.
+must-contain src/.backoff.go.dc.yaml idle connections
+must-not-contain src/backoff.go idle connections
+must-not-contain src/backoff.go upstream
