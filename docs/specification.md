@@ -454,14 +454,16 @@ run.
 The text format prints one finding per line as `file:line:column: severity[code]: message`, and a count on stderr. A
 `missing-delegate` finding is followed by a line `install: <url>`. The JSON format prints
 `{"schemaVersion": 1, "diagnostics": [...], "summary": {"errors": n, "warnings": n}}`, where each diagnostic has
-`file`, `line`, `column`, `severity`, `code` and `message`, and a `missing-delegate` diagnostic also has `delegate`
-(described under the exit codes below).
+`file`, `line`, `column`, `severity`, `code` and `message`. A `missing-delegate` diagnostic also has `delegate`
+(described under the exit codes below), and so does a `delegate-failed` one for a delegate that was found on `PATH` and
+did not get past its greeting: a copy in `--delegate-dir` or `DC_DELEGATE_DIR` would be used instead. The `install:` line
+follows such a finding too.
 
 | Exit code | Meaning                                                                       |
 |-----------|-------------------------------------------------------------------------------|
 | 0         | Success. For `dc lint`: no errors (warnings do not count).                    |
 | 1         | `dc lint` found errors.                                                       |
-| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) no language handles it, or its `.dc-languages.yaml` is malformed (`bad-languages`), or its language delegate is missing (`missing-delegate`) or failed (`delegate-failed`). `dc lint` still reports its other findings before exiting. For a delegate problem `dc show` also prints `{"schemaVersion": 1, "error": {"code", "message", "delegate"}}` on stdout, where `delegate` (missing delegates only) has `name`, `language`, `version`, `asset` and `url`; a `dc lint` diagnostic carries the same `delegate` object. |
+| 2         | Usage error, or a file could not be checked: it could not be read, or (`dc lint`) it is not valid UTF-8, or (`dc show`) no language handles it, or its `.dc-languages.yaml` is malformed (`bad-languages`), or its language delegate is missing (`missing-delegate`) or failed (`delegate-failed`). `dc lint` still reports its other findings before exiting. For a delegate problem `dc show` also prints `{"schemaVersion": 1, "error": {"code", "message", "delegate"}}` on stdout, where `delegate` (missing delegates, and failed ones as described above) has `name`, `language`, `version`, `asset` and `url`; a `dc lint` diagnostic carries the same `delegate` object. |
 
 #### Delegate protocol (version 1)
 

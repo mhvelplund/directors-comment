@@ -51,9 +51,11 @@ it persists, the directory is not on `PATH`/`DC_DELEGATE_DIR` for this shell; re
 
 ## Other failures
 
-- `delegate-failed` (exit 2, no `delegate` object): the delegate is installed but crashed, hung or answered with an
-  error. Report the message. Do not install anything, do not edit the sidecars of those files, and do not treat the
-  files as comment-free.
+- `delegate-failed` with a `delegate` object: the delegate found on `PATH` cannot start (often a version manager shim).
+  Report the message. Installing as above helps only if the new copy's directory is in `DC_DELEGATE_DIR`.
+- `delegate-failed` without one: the delegate is installed but crashed, hung or answered with an error. Report the
+  message. Do not install anything.
+- After either kind, while it persists, do not edit the sidecars of those files or treat the files as comment-free.
 - `unsupported file type`: `dc` has no delegate for that file ending at all (exit 2 for `dc show`, a warning for an
   explicit `dc lint`). This is not a missing delegate and there is nothing to install. Carry on without comments for
   that file.

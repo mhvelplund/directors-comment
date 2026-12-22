@@ -66,8 +66,10 @@ fn alive(pid: u32) -> bool {
 
 fn failed_why(r: Result<dc_protocol::Scan, DelegateError>) -> String {
     match r {
-        Err(DelegateError::Failed { language, why }) => {
+        Err(DelegateError::Failed { language, why, replaceable }) => {
             assert_eq!(language, "fake");
+            // These delegates come from an explicit directory, so no other copy would be preferred.
+            assert!(!replaceable, "{why}");
             why
         }
         other => panic!("expected Failed, got {other:?}"),

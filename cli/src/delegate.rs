@@ -63,7 +63,9 @@ pub enum DelegateError {
     /// No `dc-<language>` executable was found.
     Missing { language: String },
     /// The delegate was found but could not be used: it crashed, hung, spoke garbage or reported an error.
-    Failed { language: String, why: String },
+    /// `replaceable`: it was found on `PATH` and never got past its hello, so a copy in one of the explicit
+    /// directories, which are searched first, would be used instead.
+    Failed { language: String, why: String, replaceable: bool },
 }
 
 /// The executable file name of a delegate on this platform, or `None` for a name that is not a valid language name
@@ -74,14 +76,16 @@ fn exe_name(name: &str) -> Option<String> {
 
 /// The first `dc-<name>[.exe]` in `cfg.dirs`, then in the absolute `PATH` directories.
 pub fn find(name: &str, cfg: &DelegateConfig) -> Option<PathBuf> {
-    find_in(name, cfg, std::env::var_os("PATH"))
+    find_in(name, cfg, std::env::var_os("PATH")).map(|(path, _)| path)
 }
 
-fn find_in(name: &str, cfg: &DelegateConfig, path_var: Option<OsString>) -> Option<PathBuf> {
+/// [`find`], also saying whether the executable came from `PATH` rather than from `cfg.dirs`.
+fn find_in(name: &str, cfg: &DelegateConfig, path_var: Option<OsString>) -> Option<(PathBuf, bool)> {
     let file = exe_name(name)?;
     // An empty or relative `PATH` entry (such as `./node_modules/.bin`) would resolve against the working directory.
     let path_dirs = path_var.map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
-    cfg.dirs.iter().chain(path_dirs.iter()).map(|d| d.join(&file)).find(|p| p.is_file())
+    let dirs = cfg.dirs.iter().map(|d| (d, false)).chain(path_dirs.iter().map(|d| (d, true)));
+    dirs.map(|(d, on_path)| (d.join(&file), on_path)).find(|(p, _)| p.is_file())
 }
 
 /// The wait for the reply to a request of `len` bytes: `base`, or one second per MiB if that is longer, so a huge file
@@ -275,7 +279,7 @@ fn truncate(line: &str) -> &str {
 enum Slot {
     Live(Session),
     Missing,
-    Failed(String),
+    Failed { why: String, replaceable: bool },
 }
 
 /// A pool of delegate sessions: at most one live process per language at a time. A delegate that could not start,
@@ -299,21 +303,31 @@ impl Delegates {
             return Err(DelegateError::Failed {
                 language: language.to_string(),
                 why: format!("`{language}` is not a valid language name, so no delegate is looked for"),
+                replaceable: false,
             });
         }
-        let slot = self.slots.entry(language.to_string()).or_insert_with(|| match find(language, &self.cfg) {
-            None => Slot::Missing,
-            Some(path) => match Session::start(&path, &self.cfg) {
-                Ok(session) => Slot::Live(session),
-                Err(why) => Slot::Failed(format!("dc-{language}: {why}")),
-            },
+        let slot = self.slots.entry(language.to_string()).or_insert_with(|| {
+            match find_in(language, &self.cfg, std::env::var_os("PATH")) {
+                None => Slot::Missing,
+                Some((path, on_path)) => match Session::start(&path, &self.cfg) {
+                    Ok(session) => Slot::Live(session),
+                    // A `PATH` hit is named, because the user did not choose it and may not know it is there.
+                    Err(why) if on_path => {
+                        Slot::Failed { why: format!("dc-{language}: {why} (found on PATH: {})", path.display()), replaceable: true }
+                    }
+                    Err(why) => Slot::Failed { why: format!("dc-{language}: {why}"), replaceable: false },
+                },
+            }
         });
         let result = match slot {
             Slot::Missing => return Err(DelegateError::Missing { language: language.to_string() }),
-            Slot::Failed(why) => return Err(DelegateError::Failed { language: language.to_string(), why: why.clone() }),
+            Slot::Failed { why, replaceable } => {
+                return Err(DelegateError::Failed { language: language.to_string(), why: why.clone(), replaceable: *replaceable });
+            }
             Slot::Live(session) => session.scan(filename, text, request_timeout(self.cfg.timeout, text.len())),
         };
-        let failed = |why: String| DelegateError::Failed { language: language.to_string(), why };
+        // It greeted well enough to be asked, so whatever went wrong now is not for another copy to fix.
+        let failed = |why: String| DelegateError::Failed { language: language.to_string(), why, replaceable: false };
         match result {
             Ok(scan) => {
                 self.lost.remove(language);
@@ -321,7 +335,7 @@ impl Delegates {
             }
             Err(RequestError::Broken(why)) => {
                 let why = format!("dc-{language}: {why}");
-                if let Slot::Live(mut session) = std::mem::replace(slot, Slot::Failed(why.clone())) {
+                if let Slot::Live(mut session) = std::mem::replace(slot, Slot::Failed { why: why.clone(), replaceable: false }) {
                     session.kill();
                 }
                 Err(failed(why))
@@ -331,7 +345,7 @@ impl Delegates {
                 *lost += 1;
                 let why = if *lost >= MAX_RESTARTS {
                     let why = format!("dc-{language}: {why}; it hung or exited {lost} times in a row, so it is not started again");
-                    if let Slot::Live(mut session) = std::mem::replace(slot, Slot::Failed(why.clone())) {
+                    if let Slot::Live(mut session) = std::mem::replace(slot, Slot::Failed { why: why.clone(), replaceable: false }) {
                         session.kill();
                     }
                     why

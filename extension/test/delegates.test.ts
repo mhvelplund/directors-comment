@@ -309,3 +309,11 @@ test("pruneOldVersions handles the bare name, a missing delegates folder and a f
   const busy = fakeTree({ [D]: ["1.0.0"], [path.join(D, "1.0.0")]: ["dc-rust.exe"] }, [path.join(D, "1.0.0", "dc-rust.exe")]);
   assert.deepEqual(await pruneOldVersions("/g", info({ version: "1.0.1" }), busy.fs), []);
 });
+
+test("missingDelegateNotice says a broken delegate could not be started, and why", () => {
+  const notice = missingDelegateNotice(info({ broken: true, reason: "dc-rust: exited (found on PATH: /shims/dc-rust)" }), "linux");
+  assert.match(notice, /^Comments in rust files are not read: the dc-rust found on PATH could not be started\. /);
+  assert.match(notice, /Download Missing Language Delegate/);
+  assert.match(notice, /found on PATH: \/shims\/dc-rust/);
+  assert.ok(!notice.includes("is not installed") && !notice.includes("curl"), notice);
+});
