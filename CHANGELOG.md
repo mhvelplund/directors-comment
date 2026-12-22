@@ -1,3 +1,9 @@
+## v1.5.1 (2026-12-22)
+
+### Fix
+
+- **extension**: offer the delegate download when the one on PATH cannot start (#26)
+
 ## v1.5.0 (2026-12-21)
 
 ### Feat
