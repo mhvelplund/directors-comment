@@ -155,10 +155,16 @@ export function missingDelegateNotice(info: DelegateInfo, platform: NodeJS.Platf
   const dev = isDevVersion(info.version);
   // The fields come from a subprocess: only checked ones are echoed, and only checked ones end up in a command.
   if (problemWith(info) && !(dev && /^[a-z0-9][a-z0-9_]*$/.test(info.language) && info.name === `dc-${info.language}`)) {
-    return "Comments in this file are not read: its language delegate is not installed.";
+    return `Comments in this file are not read: its language delegate ${info.broken ? "could not be started" : "is not installed"}.`;
   }
-  const head = `Comments in ${info.language} files are not read: ${info.name} is not installed.`;
-  if (dev) return `${head} This dc is a development build: build ${info.name} and put it in a directory on DC_DELEGATE_DIR or PATH.`;
+  const problem = info.broken ? `the ${info.name} found on PATH could not be started` : `${info.name} is not installed`;
+  const head = `Comments in ${info.language} files are not read: ${problem}.`;
+  // A PATH entry would be found before a development build added after it, so only DC_DELEGATE_DIR helps a broken one.
+  const where = info.broken ? "DC_DELEGATE_DIR" : "DC_DELEGATE_DIR or PATH";
+  const said = info.broken ? ` dc said: ${info.reason ?? "nothing"}` : "";
+  if (dev) return `${head} This dc is a development build: build ${info.name} and put it in a directory on ${where}.${said}`;
+  // The install script's directory may come after the broken one on PATH; the extension's own download never does.
+  if (info.broken) return `${head} To replace it, run "Download Missing Language Delegate".${said}`;
   return `${head} To install it, run: ${manualInstall(info, platform)}`;
 }
 

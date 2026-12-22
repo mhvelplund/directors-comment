@@ -94,7 +94,8 @@ pub struct DelegateInfo {
 }
 
 // <dc 0b6f9a8e-35d1-4c0a-b2a3-7f4c19e5d862>
-/// The release asset of a language's delegate for the platform this `dc` was built for.
+/// The release asset of a language's delegate for the platform this `dc` was built for: what to install when it is
+/// missing, or when the one on `PATH` cannot start.
 pub fn missing_info(language: &str) -> DelegateInfo {
     info_for(language, env!("DC_TARGET"), env!("CARGO_PKG_VERSION"))
 }
@@ -129,7 +130,9 @@ impl ScanError {
                 ("missing-delegate", message, Some(info))
             }
             ScanError::BadOverride(why) => ("bad-languages", format!("invalid language override: {why}"), None),
-            ScanError::Delegate(DelegateError::Failed { why, .. }) => ("delegate-failed", format!("delegate failed: {why}"), None),
+            ScanError::Delegate(DelegateError::Failed { language, why, replaceable }) => {
+                ("delegate-failed", format!("delegate failed: {why}"), replaceable.then(|| missing_info(language)))
+            }
         }
     }
     // </dc 6d2e8b71-0f3a-4c59-8e16-a94d2c5b7e03>
@@ -275,7 +278,8 @@ mod tests {
         let info = info.unwrap();
         assert!(message.contains("dc-rust") && message.contains(&info.asset), "{message}");
         let (code, message, info) =
-            ScanError::Delegate(DelegateError::Failed { language: "rust".into(), why: "dc-rust: boom".into() }).describe();
+            ScanError::Delegate(DelegateError::Failed { language: "rust".into(), why: "dc-rust: boom".into(), replaceable: false })
+                .describe();
         assert_eq!((code, info), ("delegate-failed", None));
         assert!(message.contains("dc-rust: boom"), "{message}");
     }

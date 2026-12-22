@@ -155,7 +155,8 @@
     Formats findings as `file:line:col: severity[code]: message` lines.
 
     One line per finding, in the order given, in the familiar compiler style so editors and
-    terminals can link to the location. A missing delegate is followed by an `install: <url>` line.
+    terminals can link to the location. A finding with a delegate to download is followed by an
+    `install: <url>` line.
   "7d23ffb5-baab-4498-a713-039b2fa75b09": |
     Formats findings as the versioned JSON document for tools.
 
@@ -239,12 +240,17 @@
     with `.exe` when the triple is a Windows one, and the URL points at that asset in the matching
     GitHub release, so neither the extension nor an agent has to construct it.
   "6d2e8b71-0f3a-4c59-8e16-a94d2c5b7e03": |
-    Turns a scan error into a finding code, a message and, for a missing delegate, install details.
+    Turns a scan error into a finding code, a message and, where installing one would help, install details.
 
     Shared by `dc lint` and `dc show` so both say the same thing. An unknown or ambiguous ending is
     `unsupported` and keeps the phrase "unsupported file type", which the VS Code extension matches.
     A missing delegate names the executable, the wanted version and the asset; a failed one passes
     on the client's reason (crash, timeout, garbage, error reply or protocol mismatch).
+
+    A failed delegate carries install details only when it is replaceable (found on `PATH`, never got
+    past its hello): a downloaded copy goes in a directory that is searched before `PATH`. The code
+    stays `delegate-failed`, so callers that treat it as "report, do not install" are still right
+    when there are no details.
   "5a9e3d17-c2b8-4f60-a1d4-8e7b0c6f2953": |
     Picks the language for a file name through the registry.
 
@@ -286,7 +292,7 @@
     Renders a delegate problem as the stdout document `{"schemaVersion":1,"error":{...}}`.
 
     Only missing-delegate and delegate-failed errors have one; other failures stay stderr-only, as
-    before. The `delegate` object is present for a missing delegate.
+    before. The `delegate` object is present for a missing delegate and for a replaceable failed one.
   "1e7a5f3c-04b9-4d28-8c6e-b3f29a0d5e71": |
     Wraps a scan error for `dc show`, prefixing the file name.
 

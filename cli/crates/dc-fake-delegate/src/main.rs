@@ -1,6 +1,7 @@
 //! A test-only delegate whose behaviour `FAKE_MODE` picks. It is never released.
 //!
-//! Modes: `ok`, `garbage`, `hang`, `hang-once`, `exit-early`, `error-reply`, `bad-hello`, `bad-protocol`, `count`.
+//! Modes: `ok`, `garbage`, `hang`, `hang-once`, `exit-early`, `error-reply`, `bad-hello`, `bad-protocol`, `no-hello`,
+//! `count`.
 //! When `FAKE_COUNT_FILE` is set, every mode first appends its process id as one line to that file, so tests can count
 //! starts and check kills. `hang-once` hangs like `hang` if the file `FAKE_MARKER` names does not exist yet, creating it
 //! first, and behaves like `ok` once it does.
@@ -72,6 +73,8 @@ fn main() -> ExitCode {
             for _ in io::stdin().lock().lines() {}
             ExitCode::SUCCESS
         }
+        // Like a version manager shim that cannot resolve its tool: gone before the hello.
+        "no-hello" => ExitCode::from(1),
         "exit-early" => {
             say(&hello_line(NAME, VERSION));
             ExitCode::SUCCESS

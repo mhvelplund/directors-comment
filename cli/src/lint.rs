@@ -17,7 +17,7 @@ pub struct Finding {
     pub severity: Severity,
     pub code: &'static str,
     pub message: String,
-    /// For `missing-delegate`: what to install.
+    /// For `missing-delegate`, and a replaceable `delegate-failed`: what to install.
     pub delegate: Option<DelegateInfo>,
 }
 
@@ -392,7 +392,7 @@ fn escapes(dir: &Path, rel: &str) -> bool {
 // </dc 7bbd5aa4-9fdf-464e-a911-92ff24a9a7dc>
 
 // <dc a5f907f9-8809-4ee5-8e17-ad739d497b6f>
-/// A missing delegate adds an `install: <url>` line after its finding.
+/// A finding that names a delegate to download adds an `install: <url>` line after it.
 pub fn render_text(findings: &[Finding]) -> String {
     let mut out = String::new();
     for f in findings {

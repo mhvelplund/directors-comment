@@ -434,6 +434,56 @@ fn show_with_a_crashing_delegate_is_delegate_failed() {
     assert!(err.contains("dc-rust"), "{err}");
 }
 
+/// `dc` that finds delegates only through `PATH`, which holds `dir` alone.
+fn dc_with_path_delegates(dir: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_dc"));
+    c.env_remove("DC_DELEGATE_DIR").env("PATH", dir);
+    c
+}
+
+#[test]
+fn a_delegate_on_path_that_cannot_start_says_what_to_install() {
+    let dir = tmp("broken-on-path");
+    fake_rust_delegate(&dir);
+    let fixture = fixtures().join("delegates/two-rust-files");
+    for mode in ["no-hello", "bad-hello", "bad-protocol"] {
+        let (code, out, err) = output(dc_with_path_delegates(&dir).env("FAKE_MODE", mode).args(["show", "a.rs:2"]).current_dir(&fixture));
+        assert_eq!(code, 2, "{mode}: {out}{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["error"]["code"], "delegate-failed", "{mode}");
+        assert_eq!(v["error"]["delegate"]["name"], "dc-rust", "{mode}: {out}");
+        let path = dir.join(format!("dc-rust{EXE}"));
+        assert!(v["error"]["message"].as_str().unwrap().contains(&path.display().to_string()), "{mode}: {out}");
+
+        let (code, out, err) =
+            output(dc_with_path_delegates(&dir).env("FAKE_MODE", mode).args(["lint", "--format", "json"]).current_dir(&fixture));
+        assert_eq!(code, 2, "{mode}: {out}{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let named: Vec<(&str, &str)> = v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["code"] == "delegate-failed")
+            .map(|d| (d["file"].as_str().unwrap(), d["delegate"]["name"].as_str().unwrap_or("none")))
+            .collect();
+        // Both files: the second is answered from the cached failure.
+        assert_eq!(named, vec![("a.rs", "dc-rust"), ("b.rs", "dc-rust")], "{mode}: {out}");
+    }
+}
+
+#[test]
+fn a_delegate_on_path_that_fails_after_its_hello_offers_nothing() {
+    let dir = tmp("broken-after-hello");
+    fake_rust_delegate(&dir);
+    let fixture = fixtures().join("delegates/two-rust-files");
+    for mode in ["error-reply", "exit-early"] {
+        let (code, out, err) = output(dc_with_path_delegates(&dir).env("FAKE_MODE", mode).args(["show", "a.rs:2"]).current_dir(&fixture));
+        assert_eq!(code, 2, "{mode}: {out}{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert!(v["error"].get("delegate").is_none(), "{mode}: {out}");
+    }
+}
+
 #[test]
 fn every_kind_of_delegate_failure_is_delegate_failed_in_lint() {
     let dir = tmp("failing");

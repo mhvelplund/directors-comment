@@ -238,3 +238,43 @@ test("languageOptions: .h follows the header setting, other files pass a useful 
   assert.deepEqual(languageOptions("/w/a.rs", "plaintext", "cpp"), {});
   assert.deepEqual(languageOptions("/w/a.rs", undefined, "cpp"), {});
 });
+
+// A delegate on PATH that cannot start: dc says `delegate-failed` but names what to install.
+const RUST_ASSET = {
+  name: "dc-rust",
+  language: "rust",
+  version: "0.3.0",
+  asset: "dc-rust-x86_64-pc-windows-msvc.exe",
+  url: "https://github.com/mhvelplund/directors-comment/releases/download/v0.3.0/dc-rust-x86_64-pc-windows-msvc.exe",
+};
+
+test("show_delegate_failed_with_a_delegate_offers_it_as_broken", async () => {
+  const out = JSON.stringify({ schemaVersion: 1, error: { code: "delegate-failed", message: "boom", delegate: RUST_ASSET } });
+  await assert.rejects(show(opts(fake(2, out, "dc: boom")), "/w", "main.rs", 1, ""), (e: unknown) => {
+    assert.ok(e instanceof MissingDelegateError);
+    assert.deepEqual(e.info, { ...RUST_ASSET, broken: true, reason: "boom" });
+    return true;
+  });
+});
+
+test("lint_delegate_failed_with_a_delegate_is_offered_as_broken", async () => {
+  const doc = {
+    schemaVersion: 1,
+    diagnostics: [{ file: "main.rs", line: 1, column: 1, severity: "error", code: "delegate-failed", message: "boom", delegate: RUST_ASSET }],
+    summary: { errors: 1, warnings: 0 },
+  };
+  const r = await lintDisk(opts(fake(2, JSON.stringify(doc))), "/w", "main.rs");
+  const broken = { ...RUST_ASSET, broken: true, reason: "boom" };
+  assert.deepEqual(r.missingDelegates, [broken]);
+  assert.deepEqual(r.diagnostics[0].delegate, broken);
+});
+
+test("only_the_error_code_decides_whether_a_delegate_is_broken", async () => {
+  const claimed = { ...RUST_ASSET, broken: true, reason: "x" };
+  const out = JSON.stringify({ schemaVersion: 1, error: { code: "missing-delegate", message: "m", delegate: claimed } });
+  await assert.rejects(show(opts(fake(2, out, "dc: m")), "/w", "main.rs", 1, ""), (e: unknown) => {
+    assert.ok(e instanceof MissingDelegateError);
+    assert.deepEqual(e.info, RUST_ASSET);
+    return true;
+  });
+});

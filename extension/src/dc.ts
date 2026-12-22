@@ -30,16 +30,22 @@ export class DcError extends Error {
   }
 }
 
-/** What `dc` reports about a language delegate it could not find (`missing-delegate`). Untrusted: it is subprocess output. */
+/**
+ * What `dc` reports about a language delegate worth downloading: one it could not find (`missing-delegate`), or one on
+ * PATH that could not start (`delegate-failed`). Untrusted: it is subprocess output.
+ */
 export interface DelegateInfo {
   name: string;
   language: string;
   version: string;
   asset: string;
   url: string;
+  /** Set by the extension for a `delegate-failed`: the delegate is there but cannot start, and `reason` says why. */
+  broken?: boolean;
+  reason?: string;
 }
 
-/** `dc show` on a file whose language delegate is not installed. */
+/** `dc show` on a file whose language delegate is not installed, or cannot start and can be replaced. */
 export class MissingDelegateError extends DcError {
   readonly info: DelegateInfo;
   constructor(info: DelegateInfo, message: string) {
@@ -75,7 +81,7 @@ export interface Diagnostic {
   severity: "error" | "warning";
   code: string;
   message: string;
-  /** Only on `missing-delegate`. */
+  /** On `missing-delegate`, and on a `delegate-failed` that a download would fix. */
   delegate?: DelegateInfo;
 }
 
@@ -83,7 +89,7 @@ export interface LintResult {
   schemaVersion: number;
   diagnostics: Diagnostic[];
   summary: { errors: number; warnings: number };
-  /** The delegates named by `missing-delegate` diagnostics, one per name. Computed here, not printed by dc. */
+  /** The delegates named by diagnostics, one per name. Computed here, not printed by dc. */
   missingDelegates: DelegateInfo[];
 }
 
@@ -189,9 +195,18 @@ function tryJson(text: string): unknown {
   }
 }
 
+/** The delegate to offer for a `dc` error or diagnostic, keeping only known fields: the code alone decides `broken`. */
+function delegateFrom(code: unknown, delegate: unknown, reason: string): DelegateInfo | undefined {
+  if ((code !== "missing-delegate" && code !== "delegate-failed") || !isDelegateInfo(delegate)) return undefined;
+  const { name, language, version, asset, url } = delegate;
+  const info = { name, language, version, asset, url };
+  return code === "delegate-failed" ? { ...info, broken: true, reason } : info;
+}
+
 /**
  * Exit 2 from `dc show` may carry `{"error":{"code","message","delegate"?}}` on stdout. A missing delegate becomes a
- * MissingDelegateError, a failed one a plain "failed" error with dc's message; anything else is an ordinary failure.
+ * MissingDelegateError, as does a failed one that names what to download; a failed one without that is a plain "failed"
+ * error with dc's message. Anything else is an ordinary failure.
  */
 function showFailure(r: RunResult): DcError {
   const v = r.code === 2 ? tryJson(r.stdout) : undefined;
@@ -199,10 +214,8 @@ function showFailure(r: RunResult): DcError {
   if (typeof err === "object" && err !== null) {
     const { code, message, delegate } = err as { code?: unknown; message?: unknown; delegate?: unknown };
     if (typeof message === "string") {
-      if (code === "missing-delegate" && isDelegateInfo(delegate)) {
-        const { name, language, version, asset, url } = delegate;
-        return new MissingDelegateError({ name, language, version, asset, url }, message);
-      }
+      const info = delegateFrom(code, delegate, message);
+      if (info) return new MissingDelegateError(info, message);
       if (code === "delegate-failed") return new DcError("failed", `dc show: ${message}`);
     }
   }
@@ -229,10 +242,9 @@ function lintResult(r: RunResult): LintResult {
   if (!Array.isArray(v.diagnostics)) throw new DcError("bad-output", "dc lint: dc output has no diagnostics list");
   const seen = new Map<string, DelegateInfo>();
   for (const d of v.diagnostics) {
-    if (d.code === "missing-delegate" && isDelegateInfo(d.delegate) && !seen.has(d.delegate.name)) {
-      const { name, language, version, asset, url } = d.delegate;
-      seen.set(name, { name, language, version, asset, url });
-    }
+    const info = delegateFrom(d.code, d.delegate, d.message);
+    d.delegate = info;
+    if (info && !seen.has(info.name)) seen.set(info.name, info);
   }
   return { ...v, missingDelegates: [...seen.values()] };
 }
