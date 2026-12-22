@@ -154,8 +154,11 @@ async function checkEdit(svc: Service, doc: vscode.TextDocument, newText: string
   const missing = current.missingDelegates[0];
   if (missing) {
     svc.onMissingDelegate(missing);
-    return `${verb}: dc cannot check this file until ${missing.name} is installed (run "Director's Comments: Download Missing Language Delegate").`;
+    const state = missing.broken ? "replaced" : "installed";
+    return `${verb}: dc cannot check this file until ${missing.name} is ${state} (run "Director's Comments: Download Missing Language Delegate").`;
   }
+  const failed = current.diagnostics.find((d) => d.code === "delegate-failed" && path.resolve(svc.cwdFor(doc), d.file) === here);
+  if (failed) return `${verb}: dc cannot check this file: ${failed.message}`;
   const before = errorsOf(current);
   const after = errorsOf(await dc.lintBuffer(svc.options(doc), svc.cwdFor(doc), doc.uri.fsPath, newText));
   const bad = after.find((d) => !before.some((b) => b.code === d.code && b.message === d.message));

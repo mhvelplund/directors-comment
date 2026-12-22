@@ -17,7 +17,7 @@ pub struct Finding {
     pub severity: Severity,
     pub code: &'static str,
     pub message: String,
-    /// For `missing-delegate`: what to install.
+    /// For `missing-delegate`, and a replaceable `delegate-failed`: what to install.
     pub delegate: Option<DelegateInfo>,
 }
 

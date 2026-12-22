@@ -25,7 +25,7 @@ pub struct ShowError {
     pub message: String,
     /// Set when a delegate was missing or failed: `missing-delegate` or `delegate-failed`.
     pub code: Option<&'static str>,
-    /// For `missing-delegate`: what to install. Boxed to keep the error small.
+    /// For `missing-delegate`, and a replaceable `delegate-failed`: what to install. Boxed to keep the error small.
     pub delegate: Option<Box<DelegateInfo>>,
 }
 

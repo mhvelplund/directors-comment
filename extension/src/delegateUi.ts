@@ -22,7 +22,7 @@ export async function installNow(info: DelegateInfo, ctx: InstallContext): Promi
   const problem = problemWith(info);
   if (isDevVersion(info.version) || problem) {
     void vscode.window.showInformationMessage(
-      problem ? `Not downloading ${info.name}: ${problem}` : `This dc is a development build with no release to download ${info.name} from: build it and put it on DC_DELEGATE_DIR or PATH.`,
+      problem ? `Not downloading ${info.name}: ${problem}` : `This dc is a development build with no release to download ${info.name} from: build it and put it on ${info.broken ? "DC_DELEGATE_DIR" : "DC_DELEGATE_DIR or PATH"}.`,
     );
     return;
   }

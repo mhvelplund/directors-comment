@@ -313,7 +313,11 @@ impl Delegates {
                     Ok(session) => Slot::Live(session),
                     // A `PATH` hit is named, because the user did not choose it and may not know it is there.
                     Err(why) if on_path => {
-                        Slot::Failed { why: format!("dc-{language}: {why} (found on PATH: {})", path.display()), replaceable: true }
+                        let why = format!(
+                            "dc-{language}: {why} (found on PATH: {}; a copy in --delegate-dir or DC_DELEGATE_DIR is used first)",
+                            path.display()
+                        );
+                        Slot::Failed { why, replaceable: true }
                     }
                     Err(why) => Slot::Failed { why: format!("dc-{language}: {why}"), replaceable: false },
                 },

@@ -161,9 +161,10 @@ export function missingDelegateNotice(info: DelegateInfo, platform: NodeJS.Platf
   const head = `Comments in ${info.language} files are not read: ${problem}.`;
   // A PATH entry would be found before a development build added after it, so only DC_DELEGATE_DIR helps a broken one.
   const where = info.broken ? "DC_DELEGATE_DIR" : "DC_DELEGATE_DIR or PATH";
-  if (dev) return `${head} This dc is a development build: build ${info.name} and put it in a directory on ${where}.`;
+  const said = info.broken ? ` dc said: ${info.reason ?? "nothing"}` : "";
+  if (dev) return `${head} This dc is a development build: build ${info.name} and put it in a directory on ${where}.${said}`;
   // The install script's directory may come after the broken one on PATH; the extension's own download never does.
-  if (info.broken) return `${head} To replace it, run "Download Missing Language Delegate". dc said: ${info.reason ?? "nothing"}`;
+  if (info.broken) return `${head} To replace it, run "Download Missing Language Delegate".${said}`;
   return `${head} To install it, run: ${manualInstall(info, platform)}`;
 }
 

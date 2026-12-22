@@ -317,3 +317,8 @@ test("missingDelegateNotice says a broken delegate could not be started, and why
   assert.match(notice, /found on PATH: \/shims\/dc-rust/);
   assert.ok(!notice.includes("is not installed") && !notice.includes("curl"), notice);
 });
+
+test("missingDelegateNotice keeps the reason for a broken delegate of a development build", () => {
+  const notice = missingDelegateNotice(info({ version: "0.4.0-dev", broken: true, reason: "found on PATH: /shims/dc-rust" }), "linux");
+  assert.match(notice, /put it in a directory on DC_DELEGATE_DIR\. dc said: found on PATH: \/shims\/dc-rust$/);
+});
